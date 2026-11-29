@@ -93,18 +93,58 @@ def test_budget_is_respected(tmp_path):
     assert 3 < len(calls) <= 7 + 3
 
 
-def test_write_path_surface_refused(tmp_path):
-    with pytest.raises(GepaError, match="read-path"):
-        run_gepa(
-            surface="consolidation",
-            seed_text=SEED,
-            tasks=TASKS,
-            evaluate=fake_eval([]),
-            reflection_lm=fake_lm([]),
-            workdir=tmp_path,
-            max_evals=3,
-            max_seconds=60,
-        )
+def test_write_path_surface_runs_and_keeps_placeholders(tmp_path):
+    seed = "Consolidate the buffer.\n{{BUFFER_ENTRIES}}\nCutoff: {{CUTOFF}}"
+    keeps = "Consolidate every fact, keeping old values.\n{{BUFFER_ENTRIES}}\nCutoff: {{CUTOFF}}"
+    drops = "Consolidate every fact, keeping old values."
+    calls = []
+
+    def evaluate(folder: Path, task: Task) -> TaskResult:
+        calls.append(folder.name)
+        text = (folder / "consolidation.md").read_text()
+        return TaskResult(0.9 if "fact" in text else 0.3, "[changing_facts, write_miss] Q: ?")
+
+    proposals = iter([drops, keeps])
+
+    def lm(prompt):
+        return f"```\n{next(proposals, keeps)}\n```"
+
+    summary = run_gepa(
+        surface="consolidation",
+        seed_text=seed,
+        tasks=TASKS[:2],
+        evaluate=evaluate,
+        reflection_lm=lm,
+        workdir=tmp_path / "run",
+        max_evals=20,
+        max_seconds=600,
+    )
+    assert summary["write_path"] is True
+    best = load_candidate(tmp_path / "run" / "candidates" / summary["best_candidate"])
+    assert best.write_path and (best.folder / "consolidation.md").read_text().strip() == keeps
+    # The proposal that dropped {{CUTOFF}} and {{BUFFER_ENTRIES}} never ran.
+    dropped_id = f"gepa-consolidation-{gepa_opt.text_hash(drops)}"
+    assert dropped_id not in calls
+    assert gepa_opt.missing_placeholders(seed, drops) == ["{{BUFFER_ENTRIES}}", "{{CUTOFF}}"]
+    assert gepa_opt.missing_placeholders(seed, keeps) == []
+
+
+def test_bundled_consolidation_prompt_needs_shape(tmp_path, monkeypatch):
+    with pytest.raises(GepaError, match="article-shape"):
+        gepa_opt.bundled_prompt(tmp_path, "consolidation")
+    with pytest.raises(GepaError, match="seed-prompt"):
+        gepa_opt.bundled_prompt(tmp_path, "retrospective")
+    seen = []
+
+    def fake_run(argv, **kw):
+        seen.append(argv[-1])
+        return type("R", (), {"stdout": "PROMPT {{CUTOFF}}"})()
+
+    monkeypatch.setattr(gepa_opt.subprocess, "run", fake_run)
+    assert gepa_opt.bundled_prompt(tmp_path, "consolidation", "v3") == "PROMPT {{CUTOFF}}"
+    assert "CONSOLIDATION_PROMPT_V3" in seen[0]
+    gepa_opt.bundled_prompt(tmp_path, "consolidation", "v2")
+    assert "CONSOLIDATION_PROMPT)" in seen[1]
 
 
 def test_test_split_refused():

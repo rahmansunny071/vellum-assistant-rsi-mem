@@ -306,6 +306,12 @@ the clean bundle (convomem-arena#49), so scoring a candidate needs no manual set
 selector prompt is a candidate folder, scored per (persona, seed) with failure labels as GEPA's
 feedback, reflected on by a local model, and resumable. The first real run's aggregates go here
 once it has run on the Mac.
+
+`rsi gepa --surface consolidation --article-shape v3 --max-tasks 2` (#11) does the same for the
+consolidation prompt, the write-path lever for `changing_facts`. Every proposal rebuilds memory
+(Stage A) per task, so it runs on a small dev subset overnight. A proposal that drops one of the
+template's placeholders (`{{CUTOFF}}`, `{{BUFFER_ENTRIES}}`, ...) scores 0 without running. The
+retrospective prompt works the same way from `--seed-prompt`.
 3. **Harness-level changes**, proposed as code: topic-aware page tagging, a topic lane,
    changes to how sections are split, new lanes, or different scoring. Claude Code (the same
    Opus 5.5 that runs Vellum) proposes a patch in a git worktree, runs the unit tests and the

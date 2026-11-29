@@ -1,5 +1,10 @@
 """`rsi gepa`: evolve a memory prompt with GEPA, scored by the frozen evaluator on dev.
 
+Read-path surfaces (selector, router) reuse the baseline's memory snapshots, so a task costs one
+Stage B. Write-path surfaces (consolidation, retrospective) shape the memory itself: every new
+prompt rebuilds memory (Stage A) for every task, so they run on a small dev subset (`--max-tasks`),
+usually overnight. A proposal that drops one of the seed's `{{PLACEHOLDER}}`s scores 0 unrun.
+
 GEPA (https://github.com/gepa-ai/gepa, MIT, pinned in the `gepa` extra) proposes new prompt texts
 by reflecting on failures. Here:
 
@@ -21,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -34,13 +40,19 @@ from rsi.diagnose import label
 from rsi.runner import VellumEvalRunner
 from rsi.spec import Spec
 
-# Surfaces GEPA can evolve, and where the bundled prompt comes from in a vellum-assistant checkout.
+# Where the bundled prompt of a surface comes from in a vellum-assistant checkout: (module,
+# expression) per article shape. The consolidation template depends on `memory.v3.live`: the v3
+# template when it is on, the v2 one otherwise. Other surfaces need --seed-prompt.
+CONSOLIDATION_MODULE = "assistant/src/plugins/defaults/memory/substrate/prompts/consolidation.ts"
 BUNDLED_PROMPTS = {
-    "selector": (
+    ("selector", None): (
         "assistant/src/plugins/defaults/memory/v3/pool-select.ts",
         'm.resolveSelectorPrompt(null, "/nonexistent")',
     ),
+    ("consolidation", "v3"): (CONSOLIDATION_MODULE, "m.CONSOLIDATION_PROMPT_V3"),
+    ("consolidation", "v2"): (CONSOLIDATION_MODULE, "m.CONSOLIDATION_PROMPT"),
 }
+PLACEHOLDER_RE = re.compile(r"\{\{[A-Z_]+\}\}")
 MAX_EXAMPLES = 8
 MAX_FIELD_CHARS = 600
 
@@ -73,11 +85,16 @@ def text_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
-def bundled_prompt(source: Path, surface: str) -> str:
-    """The prompt Vellum ships for `surface`, read from the checkout with bun."""
-    if surface not in BUNDLED_PROMPTS:
+def bundled_prompt(source: Path, surface: str, shape: str | None = None) -> str:
+    """The prompt Vellum ships for `surface` (and article shape), read from a checkout with bun."""
+    if surface == "consolidation" and shape is None:
+        raise GepaError(
+            "the consolidation template depends on memory.v3.live: pass --article-shape"
+        )
+    key = (surface, shape if surface == "consolidation" else None)
+    if key not in BUNDLED_PROMPTS:
         raise GepaError(f"no bundled prompt reader for {surface!r}; pass --seed-prompt")
-    module, expr = BUNDLED_PROMPTS[surface]
+    module, expr = BUNDLED_PROMPTS[key]
     script = f'const m = await import("./{module}"); process.stdout.write({expr});'
     out = subprocess.run(
         ["bun", "-e", script], cwd=source, capture_output=True, text=True, check=True
@@ -85,6 +102,11 @@ def bundled_prompt(source: Path, surface: str) -> str:
     if not out.stdout.strip():
         raise GepaError(f"reading the bundled {surface} prompt from {source} returned nothing")
     return out.stdout
+
+
+def missing_placeholders(seed_text: str, text: str) -> list[str]:
+    """Template placeholders (`{{CUTOFF}}` and the like) of the seed that `text` dropped."""
+    return sorted(set(PLACEHOLDER_RE.findall(seed_text)) - set(PLACEHOLDER_RE.findall(text)))
 
 
 def write_candidate(root: Path, surface: str, text: str, parent: str) -> Path:
@@ -182,8 +204,11 @@ class EvalCache:
 class SurfaceAdapter:
     """GEPA adapter: one component (the prompt text of `surface`), tasks are (persona, seed)."""
 
-    def __init__(self, surface: str, evaluate: EvaluateFn, workdir: Path, parent: str):
+    def __init__(
+        self, surface: str, evaluate: EvaluateFn, workdir: Path, parent: str, seed_text: str = ""
+    ):
         self.surface = surface
+        self.seed_text = seed_text
         self.evaluate_task = evaluate
         self.workdir = workdir
         self.parent = parent
@@ -197,6 +222,19 @@ class SurfaceAdapter:
             self.workdir / "candidates", self.surface, candidate[self.surface], self.parent
         )
         outputs, scores, trajectories = [], [], []
+        dropped = missing_placeholders(self.seed_text, candidate[self.surface])
+        if dropped:
+            # Vellum fills these at run time; a prompt without them breaks the job: not run.
+            note = f"Invalid prompt: it must keep the placeholders {', '.join(dropped)} verbatim."
+            for task in batch:
+                outputs.append({"candidate": folder.name, "task": task.key})
+                scores.append(0.0)
+                trajectories.append({"task": task.key, "feedback": note})
+            return EvaluationBatch(
+                outputs=outputs,
+                scores=scores,
+                trajectories=trajectories if capture_traces else None,
+            )
         for task in batch:
             result = self.cache.get(folder.name, task)
             if result is None:
@@ -239,8 +277,8 @@ def run_gepa(
     import gepa
     from gepa.utils.stop_condition import TimeoutStopCondition
 
-    if surface not in SURFACES or SURFACES[surface][1]:
-        raise GepaError(f"rsi gepa evolves read-path prompt surfaces only, not {surface!r}")
+    if surface not in SURFACES:
+        raise GepaError(f"unknown prompt surface {surface!r}")
     if not tasks:
         raise GepaError("no tasks: the spec's dev slice is empty")
     workdir.mkdir(parents=True, exist_ok=True)
@@ -253,7 +291,7 @@ def run_gepa(
     }:
         raise GepaError(f"{workdir} was started with other tasks or surface; use a new --run-id")
     task_file.write_text(json.dumps({"surface": surface, "tasks": keys}))
-    adapter = SurfaceAdapter(surface, evaluate, workdir, parent)
+    adapter = SurfaceAdapter(surface, evaluate, workdir, parent, seed_text)
     started = time.time()
     result = gepa.optimize(
         seed_candidate={surface: seed_text},
@@ -275,6 +313,7 @@ def run_gepa(
         write_candidate(workdir / "candidates", surface, t, parent)
     summary = {
         "surface": surface,
+        "write_path": SURFACES[surface][1],
         "tasks": [t.key for t in tasks],
         "candidates": [
             {"id": i, "dev_score": s} for i, s in zip(ids, result.val_aggregate_scores, strict=True)
