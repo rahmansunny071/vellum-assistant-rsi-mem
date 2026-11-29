@@ -1,0 +1,164 @@
+"""`rsi` command line: score the assistant on the frozen slice and write a record."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+import uuid
+from pathlib import Path
+
+from rsi import gitstate, mlflow, paths
+from rsi.record import build_record, load_record, read_run, write_record
+from rsi.runner import Runner, VellumEvalRunner
+from rsi.spec import Spec, SpecError, load_spec, with_split
+
+FROZEN_DIR = "rsi/eval"
+
+
+class FrozenEvaluatorError(RuntimeError):
+    """`rsi/eval/` has uncommitted changes, so a record could not name the evaluator it used."""
+
+
+def check_frozen(repo: Path) -> None:
+    dirty = gitstate.dirty_paths(repo, FROZEN_DIR)
+    if dirty:
+        raise FrozenEvaluatorError(
+            f"{FROZEN_DIR}/ has uncommitted changes ({', '.join(dirty)}); "
+            "commit them in a PR of their own before scoring"
+        )
+
+
+def resolve_personas(spec: Spec, runner: Runner) -> list[str]:
+    if spec.persona_list:
+        return list(spec.persona_list)
+    available = sorted(runner.list_personas(spec.split))
+    if len(available) < spec.personas:
+        raise SpecError(
+            f"spec asks for {spec.personas} personas, the {spec.split} split has {len(available)}"
+        )
+    return available[: spec.personas]
+
+
+def new_run_id() -> str:
+    return time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+
+
+def evaluate(
+    spec: Spec,
+    runner: Runner,
+    *,
+    repo: Path,
+    candidate: str = "baseline",
+    parent: str | None = None,
+    candidate_meta: dict | None = None,
+    seeds: list[int] | None = None,
+    run_id: str | None = None,
+    home: Path | None = None,
+) -> Path:
+    """Run every (persona, seed) of the spec and write `<home>/runs/<run_id>/record.json`."""
+    check_frozen(repo)
+    seeds = seeds if seeds is not None else list(spec.seeds)
+    unknown = set(seeds) - set(spec.seeds)
+    if unknown:
+        raise SpecError(f"seeds {sorted(unknown)} are not in the spec's {spec.seeds}")
+    run_id = run_id or new_run_id()
+    run_root = (home or paths.rsi_home()) / "runs" / run_id
+    personas = resolve_personas(spec, runner)
+    started = time.time()
+    runs = []
+    for persona in personas:
+        for seed in seeds:
+            out = run_root / "vellum-eval" / f"{_safe(persona)}-s{seed}"
+            run_dir = runner.run(spec, persona, seed, out)
+            runs.append({"persona": persona, "seed": seed, **read_run(run_dir, spec)})
+    record = build_record(
+        spec,
+        runs,
+        candidate=candidate,
+        parent=parent,
+        git_sha=gitstate.head_sha(repo),
+        run_id=run_id,
+        wall_seconds=time.time() - started,
+        candidate_meta=candidate_meta,
+    )
+    return write_record(record, run_root / "record.json")
+
+
+def _safe(name: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
+
+
+def format_record(record: dict) -> str:
+    lines = [
+        f"run {record['run_id']}  candidate {record['candidate']}  split {record['split']}",
+        f"spec {record['spec_hash']}  personas {len(record['personas'])}  seeds {record['seeds']}",
+    ]
+    for cat, row in sorted(record["categories"].items()):
+        acc = "-" if row["accuracy"] is None else f"{row['accuracy']:.2f}"
+        lines.append(f"  {cat:<22} {acc}  ({row['right']}/{row['n']}, {row['errors']} errors)")
+    o = record["overall"]
+    acc = "-" if o["accuracy"] is None else f"{o['accuracy']:.2f}"
+    lines.append(f"  {'overall':<22} {acc}  ({o['right']}/{o['n']})")
+    return "\n".join(lines)
+
+
+def _parse_seeds(text: str | None) -> list[int] | None:
+    if not text:
+        return None
+    return [int(x) for x in text.split(",") if x.strip()]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="rsi", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    e = sub.add_parser("eval", help="score a test instance on the frozen slice")
+    e.add_argument("--spec", default=str(paths.repo_root() / FROZEN_DIR / "spec.toml"))
+    e.add_argument("--instance", required=True, help="a dedicated, freshly hatched test instance")
+    e.add_argument("--source", required=True, help="vellum-assistant checkout for vellum_eval")
+    e.add_argument("--seeds", help="comma list, a subset of the spec's seeds")
+    e.add_argument("--split", choices=["dev", "test"], help="override the spec's split")
+    e.add_argument("--local-root", help="local ConvoMem-layout dataset folder")
+    e.add_argument("--candidate", default="baseline")
+    e.add_argument("--parent")
+    e.add_argument("--no-reuse-snapshot", action="store_true")
+    e.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.cmd == "eval":
+        spec = load_spec(args.spec)
+        if args.split:
+            spec = with_split(spec, args.split)
+        runner = VellumEvalRunner(
+            source=Path(args.source),
+            instance=args.instance,
+            local_root=Path(args.local_root) if args.local_root else None,
+            reuse_snapshot=not args.no_reuse_snapshot,
+        )
+        try:
+            path = evaluate(
+                spec,
+                runner,
+                repo=paths.repo_root(),
+                candidate=args.candidate,
+                parent=args.parent,
+                seeds=_parse_seeds(args.seeds),
+            )
+        except (FrozenEvaluatorError, SpecError) as err:
+            print(f"rsi: {err}", file=sys.stderr)
+            return 2
+        record = load_record(path)
+        print(format_record(record))
+        print(f"record: {path}")
+        if args.mlflow_url:
+            mlflow.log_record(record, args.mlflow_url)
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

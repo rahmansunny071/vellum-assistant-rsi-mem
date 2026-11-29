@@ -1,0 +1,83 @@
+# rsi: score and tune the assistant's memory
+
+`rsi` is the Python side of the self-improving memory work (`docs/vellum-rsi-plan.md`). It scores a
+dedicated Vellum test instance on a frozen ConvoMem slice and writes one comparable **score record**
+per run. Later commands (compare, candidates, optimizers, trainers) build on those records.
+
+It is a uv project of its own, so Python and ML dependencies never enter the Bun workspace. The core
+is stdlib only (Python 3.11+).
+
+## Setup
+
+```bash
+cd rsi
+uv sync                       # dev tools only; rsi itself needs no packages
+```
+
+The evaluator is convomem-arena's `vellum_eval`, installed separately so it can't be changed from this
+repo. `rsi` calls it as a command:
+
+```bash
+# A convomem-arena checkout at the version pinned in eval/spec.toml
+export RSI_VELLUM_EVAL="uv run --project ../../convomem-arena python -m convomem_arena.vellum_eval.run"
+```
+
+Without `RSI_VELLUM_EVAL`, `rsi` runs `python -m convomem_arena.vellum_eval.run` in its own
+interpreter.
+
+Evals run only against a dedicated, freshly hatched instance (`vellum hatch --disable-platform`),
+never an everyday assistant: building memory restores snapshots over the instance's workspace. The
+judge runs on local Ollama (`qwen3:30b-a3b` by default); no paid endpoints.
+
+## `rsi eval`
+
+```bash
+uv run rsi eval --instance vellum-rsi-eval --source .. [--seeds 0,1] [--split test] \
+  [--local-root ~/data/convomem] [--candidate baseline] [--mlflow-url http://127.0.0.1:5055]
+```
+
+For each persona and seed in the spec it runs `vellum_eval` into
+`~/.vellum-rsi/runs/<run-id>/vellum-eval/<persona>-s<seed>/`, then merges the runs into
+`~/.vellum-rsi/runs/<run-id>/record.json` and prints a per-category table. `RSI_HOME` moves
+`~/.vellum-rsi`.
+
+It refuses to run when `rsi/eval/` has uncommitted or untracked changes: a record must name the exact
+evaluator that produced it. Change the spec in a PR of its own.
+
+## The frozen spec: `eval/spec.toml`
+
+| Section | Keys |
+|---|---|
+| `[slice]` | `split` (`dev` or `test`), `categories`, `personas` (first N of the split, sorted) or an explicit `persona_list`, `per_category`, `history_size`, `max_evidence`, `seeds` |
+| `[judge]` | `model`, `base_url` (local Ollama) |
+| `[evaluator]` | `convomem_arena_version`: every run's `summary.json` must match it |
+
+The spec hash (first 16 hex digits of SHA-256 over the parsed spec) changes when any setting changes
+and ignores comments and formatting. Two records are comparable only when their hashes match.
+
+## Record schema (`record.json`, schema 1)
+
+| Field | Meaning |
+|---|---|
+| `schema`, `run_id` | Format version and run folder name |
+| `candidate`, `parent`, `candidate_meta` | What was scored (`baseline` for the untuned instance) |
+| `spec_hash`, `spec`, `split` | The evaluator settings |
+| `git_sha` | This repo's commit |
+| `personas`, `seeds` | What ran |
+| `categories` | Per category: `n`, `right`, `errors`, `accuracy` |
+| `overall` | `n`, `right`, `accuracy` |
+| `per_seed` | Accuracy per category for each seed (the noise band for `rsi compare`) |
+| `items` | One row per question: `persona`, `seed`, `question_id`, `category`, `right`, and the booleans `answer_in_memory`, `answer_in_injection`, `error` when present |
+| `wall_seconds` | Wall time of the whole eval |
+
+Questions with no verdict (an ask or judge error) count as wrong, so a candidate can't gain by timing
+out. A record holds ids and booleans only, never question text, answers or memory content; those stay
+in the run folders. Records stay local; PRs and issues quote aggregates only.
+
+## Checks
+
+```bash
+uvx ruff@0.17.4 format --check .
+uvx ruff@0.17.4 check .
+uv run --no-sync pytest -q        # offline: a fake runner stands in for vellum_eval
+```

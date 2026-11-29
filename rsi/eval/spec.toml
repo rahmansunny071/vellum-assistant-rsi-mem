@@ -1,0 +1,19 @@
+# The frozen evaluator: every score record names this file's hash, and two records are compared
+# only when the hashes match. Change it only in a PR of its own (CLAUDE.md: the evaluator is frozen).
+
+[slice]
+split = "dev"                 # convomem_arena.data.persona_split; never "test" while tuning
+categories = ["changing_facts", "abstention", "preferences", "user_facts"]
+personas = 3                  # the first N personas of the split, in sorted order
+per_category = 2
+history_size = 16
+max_evidence = 2
+seeds = [0, 1, 2]
+
+[judge]
+model = "qwen3:30b-a3b"       # local Ollama; no paid endpoints
+base_url = "http://127.0.0.1:11434/v1"
+
+[evaluator]
+# convomem-arena is the scorer. Records refuse a summary.json from another version.
+convomem_arena_version = "0.1.4"
