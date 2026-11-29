@@ -1,0 +1,33 @@
+# DPO from judged answer pairs with mlx-lm-lora (rsi train dpo). The base model answers dev rows
+# several times (convomem-arena score_export --samples); the official judges label each reply, and
+# a judged-right and a judged-wrong reply to the same row make one (chosen, rejected) pair.
+
+[model]
+base = "mlx-community/Qwen3-1.7B-4bit"   # the GRPO base, so #17 and #18 compare on one model
+
+[lora]
+rank = 8
+scale = 20.0
+dropout = 0.0
+num_layers = 16
+
+[sample]
+samples = 4                   # replies per dev row
+temperature = 0.8
+judge_model = "qwen3:30b-a3b" # local Ollama
+
+[train]
+iters = 300
+batch_size = 1
+beta = 0.1                    # DPO temperature against the reference (the base model)
+dpo_cpo_loss_type = "sigmoid"
+learning_rate = 5e-6
+max_seq_length = 12288
+grad_checkpoint = true
+steps_per_eval = 50
+save_every = 50
+val_batches = 10
+seed = 0
+
+[data]
+valid_fraction = 0.1
