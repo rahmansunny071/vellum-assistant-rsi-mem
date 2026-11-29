@@ -296,6 +296,11 @@ the record; write and retrieval misses are the memory failures to tune.
    - the v3 selector prompt (`memoryV3SelectL2`)
    - the `remember` tool description and the system guidance on *when* to remember
    - the retrospective prompt and the per-topic consolidation guidance
+
+Candidates (#9, `rsi/README.md` "Candidates") carry both kinds: a folder with `candidate.toml`,
+prompt files for the selector, router, consolidation or retrospective surface, and `memory.*` config
+keys. `rsi eval --candidate` hands them to `vellum_eval` as an overlay applied after every restore of
+the clean bundle (convomem-arena#49), so scoring a candidate needs no manual setup or undo.
 3. **Harness-level changes**, proposed as code: topic-aware page tagging, a topic lane,
    changes to how sections are split, new lanes, or different scoring. Claude Code (the same
    Opus 5.5 that runs Vellum) proposes a patch in a git worktree, runs the unit tests and the

@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from rsi import baseline, gitstate, mlflow, paths
+from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
 from rsi.record import RecordError, build_record, load_record, read_run, write_record
@@ -127,8 +128,14 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--seeds", help="comma list, a subset of the spec's seeds")
     e.add_argument("--split", choices=["dev", "test"], help="override the spec's split")
     e.add_argument("--local-root", help="local ConvoMem-layout dataset folder")
-    e.add_argument("--candidate", default="baseline")
-    e.add_argument("--parent")
+    e.add_argument(
+        "--candidate", help="candidate folder with candidate.toml (default: the untuned instance)"
+    )
+    e.add_argument(
+        "--clean-bundle",
+        default=str(paths.rsi_home() / "eval" / "baseline.vbundle"),
+        help="backup of the freshly hatched instance, restored before every build",
+    )
     e.add_argument("--no-reuse-snapshot", action="store_true")
     e.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
@@ -176,28 +183,44 @@ def _baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalRunner:
+    """The vellum_eval runner for one `rsi eval`: clean bundle, candidate overlay, snapshots."""
+    bundle = Path(args.clean_bundle).expanduser()
+    if not bundle.is_file():
+        raise CandidateError(
+            f"no clean bundle at {bundle}: hatch a fresh test instance, then "
+            f"`vellum backup <instance> --output {bundle}` before the first eval"
+        )
+    return VellumEvalRunner(
+        source=Path(args.source),
+        instance=args.instance,
+        clean_bundle=bundle,
+        local_root=Path(args.local_root) if args.local_root else None,
+        # A write-path candidate must build its own memory, never reuse a snapshot.
+        reuse_snapshot=not args.no_reuse_snapshot and not (cand and cand.write_path),
+        extra_args=cand.overlay_args() if cand else [],
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "eval":
         spec = load_spec(args.spec)
         if args.split:
             spec = with_split(spec, args.split)
-        runner = VellumEvalRunner(
-            source=Path(args.source),
-            instance=args.instance,
-            local_root=Path(args.local_root) if args.local_root else None,
-            reuse_snapshot=not args.no_reuse_snapshot,
-        )
         try:
+            cand = load_candidate(args.candidate) if args.candidate else None
+            runner = make_runner(args, cand)
             path = evaluate(
                 spec,
                 runner,
                 repo=paths.repo_root(),
-                candidate=args.candidate,
-                parent=args.parent,
+                candidate=cand.id if cand else "baseline",
+                parent=cand.parent if cand else None,
+                candidate_meta=cand.meta() if cand else None,
                 seeds=_parse_seeds(args.seeds),
             )
-        except (FrozenEvaluatorError, SpecError, RecordError) as err:
+        except (FrozenEvaluatorError, SpecError, RecordError, CandidateError) as err:
             print(f"rsi: {err}", file=sys.stderr)
             return 2
         except subprocess.CalledProcessError as err:
