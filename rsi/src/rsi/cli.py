@@ -245,6 +245,12 @@ def _gepa(args: argparse.Namespace) -> int:
     except (FrozenEvaluatorError, SpecError, CandidateError, gepa_opt.GepaError, ValueError) as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
+    except subprocess.CalledProcessError as err:
+        print(
+            f"rsi: {err.cmd[0]} failed (exit {err.returncode}); fix it and resume with --run-id",
+            file=sys.stderr,
+        )
+        return 2
     print(json.dumps(summary, indent=1))
     print(f"candidates: {workdir / 'candidates'}")
     if args.mlflow_url:

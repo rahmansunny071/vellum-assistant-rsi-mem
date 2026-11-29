@@ -85,10 +85,12 @@ def test_budget_is_respected(tmp_path):
         evaluate=fake_eval(calls),
         reflection_lm=fake_lm([]),
         workdir=tmp_path / "run",
-        max_evals=3,
+        max_evals=7,
         max_seconds=600,
     )
-    assert len(calls) <= 3 + 2  # the seed's full eval, plus at most one minibatch past the cap
+    # The seed's full eval (3), then minibatch steps (2 + up to 3 for a full eval of a winner);
+    # GEPA checks the cap between steps, so one step may run past it.
+    assert 3 < len(calls) <= 7 + 3
 
 
 def test_write_path_surface_refused(tmp_path):
@@ -176,3 +178,22 @@ def test_cli_gepa_end_to_end_with_fakes(tmp_path, monkeypatch, capsys):
     # Without a clean bundle it stops before running anything.
     argv[-1] = str(tmp_path / "missing.vbundle")
     assert cli.main(argv) == 2
+
+
+def test_resume_mid_run_and_task_list_guard(tmp_path):
+    kw = dict(
+        surface="selector",
+        seed_text=SEED,
+        tasks=TASKS,
+        reflection_lm=fake_lm([]),
+        workdir=tmp_path / "run",
+        max_seconds=600,
+    )
+    first = []
+    run_gepa(evaluate=fake_eval(first), max_evals=4, **kw)
+    second = []
+    run_gepa(evaluate=fake_eval(second), max_evals=30, **kw)
+    # Nothing evaluated in the first run is evaluated again.
+    assert not set(first) & set(second)
+    with pytest.raises(GepaError, match="other tasks"):
+        run_gepa(evaluate=fake_eval([]), max_evals=30, **{**kw, "tasks": TASKS[:2]})

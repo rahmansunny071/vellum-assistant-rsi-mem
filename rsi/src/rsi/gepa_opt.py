@@ -244,6 +244,15 @@ def run_gepa(
     if not tasks:
         raise GepaError("no tasks: the spec's dev slice is empty")
     workdir.mkdir(parents=True, exist_ok=True)
+    # GEPA's saved state refers to tasks by position, so a resume must see the same task list.
+    task_file = workdir / "tasks.json"
+    keys = [t.key for t in tasks]
+    if task_file.exists() and json.loads(task_file.read_text()) != {
+        "surface": surface,
+        "tasks": keys,
+    }:
+        raise GepaError(f"{workdir} was started with other tasks or surface; use a new --run-id")
+    task_file.write_text(json.dumps({"surface": surface, "tasks": keys}))
     adapter = SurfaceAdapter(surface, evaluate, workdir, parent)
     started = time.time()
     result = gepa.optimize(

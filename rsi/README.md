@@ -145,6 +145,10 @@ read-path prompt (`selector` or `router`) on the spec's **dev** slice; it refuse
   `evals.jsonl` and GEPA keeps its state in the run folder, so `--run-id <id>` resumes a stopped run.
 - `summary.json` lists candidate ids with their dev scores, the seed's and the best; no prompt text.
 
+Run `rsi eval` for the baseline on the same spec first: it stores the memory snapshots GEPA's
+read-path candidates start from. Without them every evaluation rebuilds memory. `--hours` caps each
+invocation; a resumed run gets a fresh clock.
+
 The best candidate is only a proposal: score it with `rsi eval --candidate`, gate it with
 `rsi compare`, and confirm a PROMOTE once on `--split test` before keeping it.
 
