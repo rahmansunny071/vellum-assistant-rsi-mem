@@ -372,7 +372,7 @@ scores, artifacts = prompt text or diff).
 | M1 | ACP provider, one-shot call sites | **Done 2026-11-16** (branch `vellum-rsi-m1-acp-provider`): the selector, titles and summaries run on the `claude-code` provider; see "M1 results" |
 | M2 | MLflow tracing + feedback | **Done 2026-11-16** (branch `vellum-rsi-m2-mlflow`): turn traces with retrieve/model/tool spans, CLI thumbs-down as an assessment, and a consolidation job as its own trace; the UI thumbs is still to do. See "M2 results" |
 | M3 | Personal dataset v0 | `vf-validate personalmem-arena` passes on the local dataset (see personalmem-arena plan) |
-| M4 | Stage A/B harness | Baseline scores per topic × category with snapshot caching. **In progress:** `rsi eval` and the score record are in (`rsi/README.md`, #5); `rsi compare`, the promotion gate and the baseline pointer are in (#6); the Stage A snapshot cache is in (#7); the first recorded baseline (a run on the Mac) is next |
+| M4 | Stage A/B harness | Baseline scores per topic × category with snapshot caching. **Done:** `rsi eval`, the score record, `rsi compare`, `rsi baseline set` and the snapshot cache are in; the first baseline is recorded (see "M4 results") |
 | M5 | ACP provider, memory agents + main agent | Consolidation and chat run on Opus 5.5 high via ACP |
 | M6 | Loop v1: config + prompt tuning | One promoted candidate with a dev gain and no test regression, logged in MLflow |
 | M7 | Loop v2: harness-level proposals | Claude Code opens a memory-code PR that passes the gate |
@@ -552,6 +552,53 @@ connection.
 - **Financial-amount redaction** (the dataset's reversible placeholder scheme) is not applied
   to traces yet; only secrets are redacted. Traces stay on localhost.
 - **No backfill** of older `llm_request_logs` rows.
+
+## M4 results (2026-11-29)
+
+The first recorded baseline: the `baseline` candidate (no tuning) on the **dev** split,
+3 dev personas × 2 seeds, 48 questions. Every LLM call (chat, consolidation, retrospectives,
+judges) ran on local `qwen3:30b-a3b` through Ollama on a dedicated `--disable-platform`
+instance. No errors. It took 3.4 hours, with cached snapshots reused where the build spec matched.
+`rsi baseline set` points `~/.vellum-rsi/baseline.json` at this record (spec hash
+`638dc7e0c027bbf2`). Only aggregates are quoted here.
+
+| Category | Accuracy | Right / n | Seed 0 | Seed 1 |
+|---|---|---|---|---|
+| abstention | 0.92 | 11 / 12 | 1.00 | 0.83 |
+| changing_facts | 0.67 | 8 / 12 | 0.50 | 0.83 |
+| preferences | 0.25 | 3 / 12 | 0.33 | 0.17 |
+| user_facts | 0.58 | 7 / 12 | 0.67 | 0.50 |
+| **overall** | **0.60** | **29 / 48** | | |
+
+Failure labels for the 19 wrong answers (`rsi diagnose`):
+
+| Category | write_miss | retrieval_miss | answer_miss | over_injection | no_memory |
+|---|---|---|---|---|---|
+| abstention | 0 | 0 | 0 | 1 | 0 |
+| changing_facts | 4 | 0 | 0 | 0 | 0 |
+| preferences | 0 | 0 | 8 | 0 | 1 |
+| user_facts | 5 | 0 | 0 | 0 | 0 |
+
+**Findings:**
+
+- **Every fact miss is a write miss.** For all 9 wrong changing_facts and user_facts answers,
+  the answer is in no concept page after the build. Consolidation squeezes 60 to 115 buffered
+  facts into only 6 to 8 pages per persona. The first tuning target is the write path
+  (the consolidation prompt, `rsi gepa --surface consolidation`).
+- **Retrieval is not exercised yet.** With fewer than 10 concept pages, memory v3 stays in its
+  lean profile and injects every page, so the selector never runs and there are no retrieval
+  misses. The read-path knobs (`rsi optimize`) only matter once the write path keeps more pages.
+- **Preferences is the weakest category, and the problem is answering.** In 8 of its 9
+  misses, the right memory was injected and the reply still did not apply it.
+- **Noise is large.** Seeds disagree by up to 0.33 within a category, with 2 questions per
+  category per build. The compare gate's margin needs more seeds or more questions per persona
+  before a promotion means much; issue #6 asked for 3 seeds and this run has 2.
+
+**Caveats:** Qdrant is not reset between personas, so later personas ran with earlier
+personas' vectors still in the index. Logging the score record to MLflow failed with HTTP 405
+(the traces did reach MLflow; the record is kept locally). During restores the memory worker
+sometimes did not come back, and a local watchdog restarted it; the build now fails loudly when
+no retrospective runs (convomem-arena#57).
 
 ## Decisions (2026-11-15)
 
