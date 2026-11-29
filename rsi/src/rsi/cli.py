@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 
 from rsi import gitstate, mlflow, paths
-from rsi.record import build_record, load_record, read_run, write_record
+from rsi.record import RecordError, build_record, load_record, read_run, write_record
 from rsi.runner import Runner, VellumEvalRunner
 from rsi.spec import Spec, SpecError, load_spec, with_split
 
 FROZEN_DIR = "rsi/eval"
+# The evaluator inside this repo: the spec plus the code that loads it and scores runs.
+FROZEN_PATHS = (FROZEN_DIR, "rsi/src/rsi/spec.py", "rsi/src/rsi/record.py")
 
 
 class FrozenEvaluatorError(RuntimeError):
@@ -21,10 +24,10 @@ class FrozenEvaluatorError(RuntimeError):
 
 
 def check_frozen(repo: Path) -> None:
-    dirty = gitstate.dirty_paths(repo, FROZEN_DIR)
+    dirty = [p for path in FROZEN_PATHS for p in gitstate.dirty_paths(repo, path)]
     if dirty:
         raise FrozenEvaluatorError(
-            f"{FROZEN_DIR}/ has uncommitted changes ({', '.join(dirty)}); "
+            f"the evaluator has uncommitted changes ({', '.join(dirty)}); "
             "commit them in a PR of their own before scoring"
         )
 
@@ -148,8 +151,14 @@ def main(argv: list[str] | None = None) -> int:
                 parent=args.parent,
                 seeds=_parse_seeds(args.seeds),
             )
-        except (FrozenEvaluatorError, SpecError) as err:
+        except (FrozenEvaluatorError, SpecError, RecordError) as err:
             print(f"rsi: {err}", file=sys.stderr)
+            return 2
+        except subprocess.CalledProcessError as err:
+            print(
+                f"rsi: vellum_eval failed (exit {err.returncode}); see its output above",
+                file=sys.stderr,
+            )
             return 2
         record = load_record(path)
         print(format_record(record))

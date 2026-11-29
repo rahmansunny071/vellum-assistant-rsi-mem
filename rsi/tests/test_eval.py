@@ -103,3 +103,23 @@ def test_unknown_schema(tmp_path):
     p.write_text(json.dumps({"schema": 99}))
     with pytest.raises(RecordError):
         load_record(p)
+
+
+def test_refuses_dirty_scoring_code(tmp_path, fake_runner_cls):
+    import subprocess
+
+    from rsi import cli
+
+    root = tmp_path / "r"
+    (root / "rsi/eval").mkdir(parents=True)
+    (root / "rsi/src/rsi").mkdir(parents=True)
+    (root / "rsi/src/rsi/record.py").write_text("x = 1\n")
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "i"]):
+        subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+            check=True,
+        )
+    cli.check_frozen(root)
+    (root / "rsi/src/rsi/record.py").write_text("x = 2\n")
+    with pytest.raises(FrozenEvaluatorError):
+        cli.check_frozen(root)

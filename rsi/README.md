@@ -22,8 +22,8 @@ repo. `rsi` calls it as a command:
 export RSI_VELLUM_EVAL="uv run --project ../../convomem-arena python -m convomem_arena.vellum_eval.run"
 ```
 
-Without `RSI_VELLUM_EVAL`, `rsi` runs `python -m convomem_arena.vellum_eval.run` in its own
-interpreter.
+Set `RSI_VELLUM_EVAL`: without it, `rsi` runs `python -m convomem_arena.vellum_eval.run` in its own
+interpreter, where convomem-arena isn't installed, so the eval fails.
 
 Evals run only against a dedicated, freshly hatched instance (`vellum hatch --disable-platform`),
 never an everyday assistant: building memory restores snapshots over the instance's workspace. The
@@ -41,8 +41,9 @@ For each persona and seed in the spec it runs `vellum_eval` into
 `~/.vellum-rsi/runs/<run-id>/record.json` and prints a per-category table. `RSI_HOME` moves
 `~/.vellum-rsi`.
 
-It refuses to run when `rsi/eval/` has uncommitted or untracked changes: a record must name the exact
-evaluator that produced it. Change the spec in a PR of its own.
+It refuses to run when the evaluator has uncommitted or untracked changes: `rsi/eval/` and the code
+that loads the spec and scores runs (`src/rsi/spec.py`, `src/rsi/record.py`). A record must name
+the exact evaluator that produced it (its `git_sha`). Change any of these in a PR of its own.
 
 ## The frozen spec: `eval/spec.toml`
 
