@@ -140,6 +140,8 @@ const SKIP_FILE_PATTERNS: RegExp[] = [
   /^CHANGELOG/,
   /\.snap$/,
   /node_modules\//,
+  // amplifactory skills, copied byte for byte from a release tag (docs/factory.md).
+  /^\.claude\/skills\/(factory|factory-ci|factory-lesson|sync-root-factory)\//,
 ];
 
 function shouldSkipFile(file: string): boolean {

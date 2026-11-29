@@ -1,6 +1,6 @@
 # Vellum-RSI: plan
 
-**Status:** draft plan, nothing implemented yet. Written 2026-11-15.
+**Status:** written 2026-11-15. M1 and M2 are done; the rest is tracked as factory lanes (see "Approaches and lanes").
 
 Vellum-RSI is this fork of Vellum, set up so the assistant's memory system improves itself
 in a loop: observe real conversations, measure memory quality with ConvoMem-style metrics
@@ -347,6 +347,46 @@ scores, artifacts = prompt text or diff).
 | M8 | Online loop | Weekly run driven by new conversations and feedback |
 
 M1–M2 and M3 are independent and can run in parallel.
+
+## Approaches and lanes (2026-11-29)
+
+Work from here runs through the agent factory (`docs/factory.md`). **The goal:** the assistant beats
+its own previous ConvoMem score on the dev split, with no category regressing, and the gain holds on the
+held-out test personas. "Score" is judged accuracy per ConvoMem category from convomem-arena's
+`vellum_eval` with the official judges, on a frozen spec (categories, persona split, seeds, judge
+model). Starting categories: `changing_facts`, `abstention`, `preferences`, plus `user_facts` for RL.
+
+Three ways to beat the score, cheapest first, all scored by the same evaluator and gated by the same
+`rsi compare`:
+
+1. **Memory-prompt tuning with GEPA:** the selector prompt (read path, cheap), then the consolidation
+   prompt (write path). Vellum already loads these prompts from override files
+   (`assistant/src/plugins/defaults/memory/prompt-override.ts`), so candidates are text, not code.
+2. **`optimize_anything` over the memory config:** retrieval weights, BM25 and v3 lane sizes, later the
+   write-path keys and small code-level changes (always a PR for review).
+3. **Small local models:** QLoRA adapters per memory type on Qwen3-4B-Instruct-2507 (mlx-lm), and RL
+   (GRPO with mlx-lm-lora on Qwen3-1.7B, or DPO from judged pairs) on the M5 Pro. Prime's RL trainer
+   needs NVIDIA GPUs, so it is out. A winning adapter is served with `mlx_lm.server` and reached
+   through the existing `openai-compatible` provider for one call site.
+
+The Python side (eval runner, optimizers, trainers) lives in a new `rsi/` uv subproject, so ML
+dependencies never enter the Bun workspace. The evaluator stays in convomem-arena, pinned by version,
+which keeps it frozen from this repo's point of view.
+
+| Lane | Priority | Issues, in order | Depends on |
+|---|---|---|---|
+| #20 Score the assistant and record its baseline (main path) | P0 | #5 eval runner and score record, #6 `rsi compare` and first baseline, #7 snapshot cache | convomem-arena#28 |
+| #21 Diagnose memory failures | P1 | #8 failure labels (write, retrieval, answer, over-injection), #2 OpenTelemetry phase 1 (P3) | #5 |
+| #22 Tune memory prompts with GEPA | P1 | #9 candidates, #10 GEPA on the selector prompt, #11 GEPA on the consolidation prompt | #6, #8 |
+| #23 Optimize the memory config with optimize_anything | P2 | #12 retrieval config, #13 write-path and code candidates | #9 |
+| #24 Fine-tune small models with QLoRA adapters | P2 | #14 adapters per memory type, #15 serve and route a call site, #16 route or merge adapters | convomem-arena#29, #5 |
+| #25 RL-train a small model on the Mac | P2 | #17 GRPO, #18 DPO from judged pairs | convomem-arena#29, #14 |
+| #26 Close the self-improvement loop | P3 | #19 the loop | #6, #8, one promoted candidate |
+
+convomem-arena lane #30 adds what this repo needs from the evaluator: `vellum_eval` categories, a
+persona-level dev/test split, local datasets and `summary.json` (#28), and a training export plus
+reward function for local trainers (#29). Lanes #20 and #21 can start once #28 lands; #24 and #25 need
+#29. Lanes #22, #24 and #25 can run in parallel once their dependencies are in.
 
 ## M1 results (2026-11-16)
 
