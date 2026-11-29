@@ -60,6 +60,28 @@ that loads the spec and scores runs (`src/rsi/spec.py`, `src/rsi/record.py`) and
 (`src/rsi/gate.py`). A record must name the exact evaluator that produced it (its `git_sha`). Change
 any of these in a PR of its own.
 
+## Stage A cache
+
+Building memory is the slow half of an eval (about an hour per history on a local 30B model). A
+read-path candidate sees the same memory as the baseline, so `rsi eval` keeps the snapshots
+`vellum_eval` builds under `~/.vellum-rsi/cache/snapshots/<key>/` and starts later runs from them
+(`vellum_eval --reuse-snapshot`). The key covers everything that shapes the built memory:
+
+- the persona, the seed and the slice settings (categories, `per_category`, `history_size`,
+  `max_evidence`);
+- the candidate's write-path signature (write-path prompt hashes and keys; empty for the baseline
+  and read-path candidates, so they share snapshots);
+- the vellum-assistant commit of `--source`;
+- the SHA-256 of the clean bundle;
+- the convomem-arena version and the dataset (the Hub or the `--local-root` path).
+
+The judge and the split are not in the key: they don't change memory. A snapshot keeps the config and files that were active when
+it was built, so only runs without read-path changes (the baseline, pure write-path candidates)
+store snapshots; read-path candidates only reuse them. When `--source` has
+uncommitted changes under `assistant/`, `cli/`, `packages/` or `gateway/` there is no trustworthy
+key, so memory is built fresh. `--no-snapshot-cache` always builds fresh. Delete the cache folder
+to drop every snapshot.
+
 ## Candidates
 
 A candidate is a folder with `candidate.toml` and the prompt files it names. Optimizers only write
@@ -92,7 +114,8 @@ Rules: config keys must be under `memory.`, can't be the keys the harness sets t
 memory (`memory.retrospective.enabled`, the sweep keys, `consolidation_max_buffer_lines`), and can't
 be the prompt-path keys (use `[prompts]`). Prompt files must be regular files in the folder, not
 empty, at most 1 MiB. A candidate that changes a write-path surface or any key outside `memory.v3.`
-and `memory.v2.router.` is a write-path candidate: it never reuses a memory snapshot.
+and `memory.v2.router.` is a write-path candidate: its snapshots are keyed by those changes, so it
+never starts from the baseline's memory.
 
 The record keeps the candidate's id and parent, and in `candidate_meta` its surfaces, config, the
 write-path flag and a SHA-256 of each prompt file, never the prompt text. `rsi compare` works on it

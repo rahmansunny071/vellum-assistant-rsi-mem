@@ -72,6 +72,7 @@ def test_write_path_candidates(tmp_path):
         ('id = "x"\n[config]\n"llm.defaultProvider" = "anthropic"\n', {}, "outside memory"),
         ('id = "x"\n[config]\n"memory.retrospective.enabled" = true\n', {}, "harness"),
         ('id = "x"\n[config]\n"memory.v3.selectorPromptPath" = "a"\n', {}, "prompts"),
+        ('id = "x"\n[config]\n"memory.v2.consolidation_prompt_path" = "a"\n', {}, "prompts"),
         ('id = "x"\n[config.memory]\nv3 = 1\n', {}, "outside memory"),
         ("id = ", {}, "candidate.toml"),
     ],
@@ -105,20 +106,26 @@ def test_runner_needs_clean_bundle(tmp_path):
         cli.make_runner(args, None)
 
 
-def test_runner_carries_overlay_and_skips_snapshots_for_write_path(tmp_path):
+def test_runner_carries_overlay_and_write_signature(tmp_path):
     bundle = tmp_path / "clean.vbundle"
     bundle.write_text("x")
     args = _eval_args(tmp_path, "--clean-bundle", str(bundle))
     r = cli.make_runner(args, None)
-    assert r.clean_bundle == bundle and r.reuse_snapshot and r.extra_args == []
+    assert r.clean_bundle == bundle and r.cache is not None and r.extra_args == []
+    assert r.write_signature == {}
     read = load_candidate(write(tmp_path / "r", SELECTOR, {"selector.md": "x"}))
-    assert cli.make_runner(args, read).reuse_snapshot
+    assert cli.make_runner(args, read).write_signature == {}
+    assert not cli.make_runner(args, read).store_snapshots
+    assert cli.make_runner(args, None).store_snapshots
     write_c = load_candidate(
         write(tmp_path / "w", 'id = "w"\n[config]\n"memory.substrate.k" = 1\n')
     )
     r = cli.make_runner(args, write_c)
-    assert not r.reuse_snapshot
+    assert r.write_signature == {"prompts": {}, "config": {"memory.substrate.k": 1}}
+    assert r.store_snapshots
     assert r.extra_args == ["--config", "memory.substrate.k=1"]
+    off = _eval_args(tmp_path, "--clean-bundle", str(bundle), "--no-snapshot-cache")
+    assert cli.make_runner(off, None).cache is None
 
 
 def test_runner_passes_clean_bundle_to_vellum_eval(tmp_path, monkeypatch):

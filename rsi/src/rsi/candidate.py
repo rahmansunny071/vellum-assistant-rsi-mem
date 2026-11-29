@@ -79,6 +79,23 @@ class Candidate:
             return True
         return any(not key.startswith(READ_PREFIXES) for key in self.config)
 
+    @property
+    def has_read_path(self) -> bool:
+        """True when the candidate also changes read-path prompts or keys."""
+        if any(not SURFACES[s][1] for s in self.prompts):
+            return True
+        return any(key.startswith(READ_PREFIXES) for key in self.config)
+
+    def write_signature(self) -> dict:
+        """What of this candidate shapes the built memory: write-path prompt hashes and keys."""
+        prompts = {
+            s: hashlib.sha256((self.folder / f).read_bytes()).hexdigest()
+            for s, f in sorted(self.prompts.items())
+            if SURFACES[s][1]
+        }
+        config = {k: v for k, v in sorted(self.config.items()) if not k.startswith(READ_PREFIXES)}
+        return {"prompts": prompts, "config": config} if prompts or config else {}
+
     def _dest(self, surface: str) -> str:
         return f"{WORKSPACE_DIR}/{self.id}/{Path(self.prompts[surface]).name}"
 
@@ -147,7 +164,8 @@ def load_candidate(folder: str | Path) -> Candidate:
         size = file.stat().st_size
         if size == 0 or size > MAX_PROMPT_BYTES:
             raise CandidateError(f"{path}: prompt file {name} is empty or over 1 MiB")
-    prompt_keys = {key for key, _ in SURFACES.values()}
+    # The v2 twin of the consolidation prompt key is a prompt path too.
+    prompt_keys = {key for key, _ in SURFACES.values()} | {"memory.v2.consolidation_prompt_path"}
     for key, value in config.items():
         if not key.startswith("memory."):
             raise CandidateError(f"{path}: config key {key!r} is outside memory.*")

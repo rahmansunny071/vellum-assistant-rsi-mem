@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from rsi.snapshots import SnapshotCache, cache_key, file_sha256, source_revision
 from rsi.spec import Spec
 
 
@@ -44,8 +45,32 @@ class VellumEvalRunner:
     """`.vbundle` of the freshly hatched instance, restored before every build (`--baseline`)."""
     command: list[str] = field(default_factory=default_command)
     local_root: Path | None = None
-    reuse_snapshot: bool = True
     extra_args: list[str] = field(default_factory=list)
+    cache: SnapshotCache | None = None
+    """Stage A cache; None builds memory on every run."""
+    write_signature: dict = field(default_factory=dict)
+    """The candidate's write-path signature, part of the cache key (empty for read-path)."""
+    store_snapshots: bool = True
+    """False when the overlay has read-path parts: a snapshot keeps the config and files active when
+    it was built, so storing it would hand them to the baseline and other candidates."""
+    last_cache: str = field(default="", init=False)
+    """What the last run did with the cache: "hit", "stored", "miss" or "off"."""
+
+    def _cache_key(self, spec: Spec, persona: str, seed: int) -> str | None:
+        if self.cache is None or self.clean_bundle is None:
+            return None
+        rev = source_revision(self.source)
+        if rev is None:
+            return None
+        return cache_key(
+            spec,
+            persona,
+            seed,
+            write_signature=self.write_signature,
+            source_rev=rev,
+            bundle_sha=file_sha256(self.clean_bundle),
+            dataset=str(self.local_root.resolve()) if self.local_root else "hub",
+        )
 
     def _base(self) -> list[str]:
         args = [*self.command, "--source", str(self.source), "--instance", self.instance]
@@ -64,6 +89,8 @@ class VellumEvalRunner:
 
     def run(self, spec: Spec, persona: str, seed: int, out: Path) -> Path:
         out.mkdir(parents=True, exist_ok=True)
+        key = self._cache_key(spec, persona, seed)
+        hit = bool(key) and self.cache.seed_into(key, out)
         args = [
             *self._base(),
             "--split",
@@ -87,11 +114,19 @@ class VellumEvalRunner:
             "--out",
             str(out),
             *(["--baseline", str(self.clean_bundle)] if self.clean_bundle else []),
-            *(["--reuse-snapshot"] if self.reuse_snapshot else []),
+            *(["--reuse-snapshot"] if hit else []),
             *self.extra_args,
         ]
         subprocess.run(args, check=True)
-        return newest_run_dir(out)
+        run_dir = newest_run_dir(out)
+        if not key:
+            self.last_cache = "off"
+        elif hit:
+            self.last_cache = "hit"
+        else:
+            stored = self.store_snapshots and self.cache.store(key, out)
+            self.last_cache = "stored" if stored else "miss"
+        return run_dir
 
 
 def newest_run_dir(out: Path) -> Path:
