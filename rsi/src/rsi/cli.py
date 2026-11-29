@@ -16,6 +16,7 @@ from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
 from rsi.record import RecordError, build_record, load_record, read_run, write_record
 from rsi.runner import Runner, VellumEvalRunner
+from rsi.snapshots import SnapshotCache
 from rsi.spec import Spec, SpecError, load_spec, with_split
 
 FROZEN_DIR = "rsi/eval"
@@ -136,7 +137,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=str(paths.rsi_home() / "eval" / "baseline.vbundle"),
         help="backup of the freshly hatched instance, restored before every build",
     )
-    e.add_argument("--no-reuse-snapshot", action="store_true")
+    e.add_argument(
+        "--no-snapshot-cache",
+        action="store_true",
+        help="build memory on every run (no Stage A cache)",
+    )
     e.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
     c = sub.add_parser("compare", help="PROMOTE or REJECT a candidate record against the baseline")
@@ -196,9 +201,11 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
         instance=args.instance,
         clean_bundle=bundle,
         local_root=Path(args.local_root) if args.local_root else None,
-        # A write-path candidate must build its own memory, never reuse a snapshot.
-        reuse_snapshot=not args.no_reuse_snapshot and not (cand and cand.write_path),
         extra_args=cand.overlay_args() if cand else [],
+        # Snapshots are keyed by the write-path signature, so a write-path candidate builds its own
+        # memory and read-path candidates share the baseline's.
+        cache=None if args.no_snapshot_cache else SnapshotCache.default(),
+        write_signature=cand.write_signature() if cand else {},
     )
 
 
