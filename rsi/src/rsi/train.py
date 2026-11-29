@@ -33,6 +33,17 @@ TRAIN_DIR = Path(__file__).resolve().parents[2] / "train"
 SFT_CONFIG = TRAIN_DIR / "sft.toml"
 GRPO_CONFIG = TRAIN_DIR / "grpo.toml"
 GRPO_REWARDS = TRAIN_DIR / "grpo_rewards.py"
+# mlx_lm_lora.train copies a `-c` YAML key only onto arguments whose parser default is None; these
+# have other defaults (5.10.2), so they are passed as flags, which win.
+MLX_LM_LORA_FLAGS = (
+    "group_size",
+    "max_completion_length",
+    "temperature",
+    "epsilon",
+    "gradient_accumulation_steps",
+    "dpo_cpo_loss_type",
+    "delta",
+)
 # exact_match scores these only, so GRPO trains on these only.
 FACT_CATEGORIES = ("user_facts", "assistant_facts", "changing_facts")
 CATEGORIES = {
@@ -283,6 +294,7 @@ class GrpoConfig:
                 "scale": float(lora["scale"]),
                 "dropout": float(lora["dropout"]),
             },
+            "fuse": False,
             "reward_functions_file": str(GRPO_REWARDS),
             "reward_functions": "convomem_exact",
             **{k: t[k] for k in sorted(t)},
@@ -308,6 +320,15 @@ def load_grpo_config(path: Path = GRPO_CONFIG) -> GrpoConfig:
     if not 0 < cfg.valid_fraction < 1:
         raise TrainError("data.valid_fraction must be between 0 and 1")
     return cfg
+
+
+def mlx_lm_lora_command(config_file: Path, options: dict) -> list[str]:
+    """`mlx_lm_lora.train -c <yaml>`, plus flags for the keys a `-c` config can't set."""
+    argv = [*mlx_command(), "-m", "mlx_lm_lora.train", "-c", str(config_file)]
+    for key in MLX_LM_LORA_FLAGS:
+        if key in options:
+            argv += ["--" + key.replace("_", "-"), str(options[key])]
+    return argv
 
 
 def grpo_row(row: dict, system: str) -> dict:
@@ -368,7 +389,9 @@ def train_grpo(
     }
     (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
     started = time.time()
-    run([*mlx_command(), "-m", "mlx_lm_lora.train", "-c", str(config_file)], check=True)
+    run(mlx_lm_lora_command(config_file, options), check=True)
+    if not (adapter / "adapters.safetensors").exists():
+        raise TrainError(f"mlx-lm-lora wrote no adapters.safetensors in {adapter}; see its output")
     manifest["train_seconds"] = round(time.time() - started)
     (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
     return adapter

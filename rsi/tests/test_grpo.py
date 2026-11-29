@@ -18,6 +18,7 @@ MLX_LM_LORA_KEYS = {
     "lora_parameters", "reward_functions_file", "reward_functions", "iters", "batch_size",
     "group_size", "max_completion_length", "temperature", "beta", "learning_rate",
     "max_seq_length", "grad_checkpoint", "steps_per_eval", "save_every", "val_batches", "seed",
+    "fuse",
 }  # fmt: skip
 
 
@@ -45,16 +46,26 @@ def test_train_grpo_rows_and_command(tmp_path, monkeypatch):
     export = write_export(tmp_path / "x", "changing_facts", rows("changing_facts", personas))
     write_export(export, "user_facts", rows("user_facts", personas))
     calls = []
+
+    def run(argv, check):
+        calls.append(argv)
+        (Path(argv[4]).parent / "adapters.safetensors").write_bytes(b"")
+
     adapter = train.train_grpo(
         ["changing_facts", "user_facts"],
         export,
         train.load_grpo_config(),
         name="g1",
-        run=lambda argv, check: calls.append(argv),
+        run=run,
         home=tmp_path / "models",
     )
     assert calls[0][:3] == ["mlxpy", "-m", "mlx_lm_lora.train"]
     assert calls[0][3] == "-c" and Path(calls[0][4]).parent == adapter
+    # keys whose mlx-lm-lora parser default is not None only take effect as flags
+    flags = calls[0][5:]
+    assert flags[flags.index("--group-size") + 1] == "4"
+    assert flags[flags.index("--max-completion-length") + 1] == "256"
+    assert flags[flags.index("--temperature") + 1] == "0.8"
     data = tmp_path / "models/data/g1"
     out = [json.loads(x) for f in ("train", "valid") for x in (data / f"{f}.jsonl").open()]
     assert len(out) == 24
@@ -64,6 +75,16 @@ def test_train_grpo_rows_and_command(tmp_path, monkeypatch):
     assert {json.loads(r["type"])["category"] for r in out} == {"changing_facts", "user_facts"}
     manifest = json.loads((adapter / "manifest.json").read_text())
     assert manifest["kind"] == "grpo" and manifest["reward"] == "convomem_exact"
+    # a run that exits 0 without writing the adapter (e.g. the reward failed to import) fails
+    with pytest.raises(TrainError, match="adapters.safetensors"):
+        train.train_grpo(
+            ["user_facts"],
+            export,
+            train.load_grpo_config(),
+            name="g2",
+            run=lambda argv, check: None,
+            home=tmp_path / "models",
+        )
 
 
 def test_train_grpo_refuses_non_fact_and_test_personas(tmp_path):

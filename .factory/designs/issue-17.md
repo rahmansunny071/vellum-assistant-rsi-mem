@@ -16,9 +16,15 @@
   evidence messages as JSON, because exact_match needs them and GRPODataset passes nothing else.
 - Fact categories only. The optional `abstention` judge reward is left out: it needs a judge call
   per completion (group size times rows), too slow for a first run.
+- mlx-lm-lora 5.10.2 copies a `-c` YAML key only onto arguments whose parser default is None.
+  `group_size`, `max_completion_length` and `temperature` (and a few others listed in
+  `MLX_LM_LORA_FLAGS`) have other defaults, so they also go on the command line, where they win.
+- `fuse: false`: mlx-lm-lora otherwise saves a merged, de-quantized model next to the adapter.
+- A run that exits 0 without `adapters.safetensors` (for example, the reward file failed to import
+  inside the trainer) is reported as a failure.
 - Shared data prep: `prepare_data` (persona split, test-persona refusal) now serves SFT and GRPO.
 
 ## Open
 - The first real run on the Mac, then the result table (judged, test personas) in the plan.
-- Whether `mlx_lm.server` loads mlx-lm-lora's saved adapter as is (expected: it writes
-  `adapter_config.json` with `lora_parameters` and `num_layers`); confirm on the first run.
+- `mlx_lm.server` loading the saved adapter was checked against the 0.32.2 source only
+  (`adapter_config.json` has `lora_parameters` and `num_layers`); confirm on the first run.
