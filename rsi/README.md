@@ -41,9 +41,37 @@ For each persona and seed in the spec it runs `vellum_eval` into
 `~/.vellum-rsi/runs/<run-id>/record.json` and prints a per-category table. `RSI_HOME` moves
 `~/.vellum-rsi`.
 
-It refuses to run when the evaluator has uncommitted or untracked changes: `rsi/eval/` and the code
-that loads the spec and scores runs (`src/rsi/spec.py`, `src/rsi/record.py`). A record must name
-the exact evaluator that produced it (its `git_sha`). Change any of these in a PR of its own.
+It refuses to run when the evaluator has uncommitted or untracked changes: `rsi/eval/`, the code
+that loads the spec and scores runs (`src/rsi/spec.py`, `src/rsi/record.py`) and the gate
+(`src/rsi/gate.py`). A record must name the exact evaluator that produced it (its `git_sha`). Change
+any of these in a PR of its own.
+
+## `rsi compare` and the baseline
+
+```bash
+uv run rsi baseline set ~/.vellum-rsi/runs/<run-id>/record.json   # the untuned instance's record
+uv run rsi compare --candidate <record> --target changing_facts [--baseline <record>] [--json]
+uv run rsi baseline show
+uv run rsi baseline rollback                                      # back to the previous baseline
+```
+
+`rsi compare` prints PROMOTE or REJECT with per-category deltas and the reasons; it exits 0 for
+PROMOTE, 1 for REJECT and 2 when the records can't be compared. The rules (spec `[gate]`):
+
+- Both records have the same `spec_hash`, or the comparison is refused.
+- Questions are paired by (persona, seed, question id); only pairs in both records count, and the
+  number left out is reported.
+- At least `min_seeds` paired seeds, or the comparison is refused.
+- Each category's noise band is max(`noise_floor`, the spread of the baseline's per-seed accuracy
+  for that category).
+- The target category gains at least max(`margin`, its own noise band); `margin` defaults to +0.05.
+- No other category drops by more than its noise band, and none may be missing from the candidate.
+- A record whose `spec` doesn't hash to its `spec_hash` (hand-edited) is refused.
+- A PROMOTE on `dev` is kept only after one `rsi eval --split test` run confirms it.
+
+`~/.vellum-rsi/baseline.json` points at the current baseline record and keeps every previous one.
+`rsi baseline set` takes dev records only, from the same spec as the current baseline; a spec change
+starts a new history (move `baseline.json` aside).
 
 ## The frozen spec: `eval/spec.toml`
 
@@ -52,6 +80,7 @@ the exact evaluator that produced it (its `git_sha`). Change any of these in a P
 | `[slice]` | `split` (`dev` or `test`), `categories`, `personas` (first N of the split, sorted) or an explicit `persona_list`, `per_category`, `history_size`, `max_evidence`, `seeds` |
 | `[judge]` | `model`, `base_url` (local Ollama) |
 | `[evaluator]` | `convomem_arena_version`: every run's `summary.json` must match it |
+| `[gate]` | `margin`, `noise_floor`, `min_seeds` for `rsi compare` |
 
 The spec hash (first 16 hex digits of SHA-256 over the parsed spec) changes when any setting changes
 and ignores comments and formatting. Two records are comparable only when their hashes match.

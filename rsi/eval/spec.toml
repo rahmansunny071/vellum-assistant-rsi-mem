@@ -17,3 +17,10 @@ base_url = "http://127.0.0.1:11434/v1"
 [evaluator]
 # convomem-arena is the scorer. Records refuse a summary.json from another version.
 convomem_arena_version = "0.1.4"
+
+[gate]
+# rsi compare: the target category must gain at least `margin`; no other category may drop by more
+# than its noise band, max(noise_floor, spread of the baseline's per-seed accuracy).
+margin = 0.05
+noise_floor = 0.02
+min_seeds = 2

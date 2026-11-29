@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 
-from rsi import gitstate, mlflow, paths
+from rsi import baseline, gitstate, mlflow, paths
+from rsi.gate import CompareError, compare, format_verdict
 from rsi.record import RecordError, build_record, load_record, read_run, write_record
 from rsi.runner import Runner, VellumEvalRunner
 from rsi.spec import Spec, SpecError, load_spec, with_split
 
 FROZEN_DIR = "rsi/eval"
-# The evaluator inside this repo: the spec plus the code that loads it and scores runs.
-FROZEN_PATHS = (FROZEN_DIR, "rsi/src/rsi/spec.py", "rsi/src/rsi/record.py")
+# The evaluator inside this repo: the spec, the code that loads it and scores runs, and the gate.
+FROZEN_PATHS = (
+    FROZEN_DIR,
+    "rsi/src/rsi/spec.py",
+    "rsi/src/rsi/record.py",
+    "rsi/src/rsi/gate.py",
+)
 
 
 class FrozenEvaluatorError(RuntimeError):
@@ -127,7 +134,46 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--parent")
     e.add_argument("--no-reuse-snapshot", action="store_true")
     e.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
+
+    c = sub.add_parser("compare", help="PROMOTE or REJECT a candidate record against the baseline")
+    c.add_argument("--baseline", help="record.json (default: the current baseline)")
+    c.add_argument("--candidate", required=True, help="record.json of the candidate")
+    c.add_argument("--target", required=True, help="the category the candidate should improve")
+    c.add_argument("--json", action="store_true", help="print the verdict as JSON")
+
+    b = sub.add_parser("baseline", help="show, set or roll back the current baseline")
+    bsub = b.add_subparsers(dest="action", required=True)
+    bsub.add_parser("show")
+    bset = bsub.add_parser("set")
+    bset.add_argument("record", help="record.json to make the baseline")
+    bsub.add_parser("rollback")
     return p
+
+
+def _compare(args: argparse.Namespace) -> int:
+    try:
+        base_path = Path(args.baseline) if args.baseline else baseline.current()
+        verdict = compare(load_record(base_path), load_record(args.candidate), args.target)
+    except (CompareError, baseline.BaselineError, RecordError, OSError, ValueError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    print(json.dumps(verdict.to_dict(), indent=1) if args.json else format_verdict(verdict))
+    return 0 if verdict.decision == "PROMOTE" else 1
+
+
+def _baseline(args: argparse.Namespace) -> int:
+    try:
+        if args.action == "set":
+            state = baseline.set_baseline(Path(args.record))
+        elif args.action == "rollback":
+            state = baseline.rollback()
+        else:
+            state = baseline.show()
+    except (baseline.BaselineError, RecordError, OSError, ValueError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    print(json.dumps(state, indent=1))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -166,6 +212,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.mlflow_url:
             mlflow.log_record(record, args.mlflow_url)
         return 0
+    if args.cmd == "compare":
+        return _compare(args)
+    if args.cmd == "baseline":
+        return _baseline(args)
     return 1
 
 
