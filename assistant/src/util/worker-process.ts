@@ -364,6 +364,38 @@ async function waitForExit(pid: number, timeoutMs: number): Promise<void> {
 }
 
 /**
+ * SIGTERM `pid`, wait for it to exit, and escalate to SIGKILL if it still
+ * reads as this worker. Returns the fate observed at the end.
+ *
+ * Identity is re-proven after every awaited gap, not carried by the PID: the
+ * worker may have exited during the wait and the OS may have handed its PID to
+ * a stranger. Only a positive re-match escalates.
+ */
+async function terminateWorkerPid(
+  pid: number,
+  signature: readonly string[],
+): Promise<OrphanFate> {
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    // Exited between the probe and the signal.
+  }
+
+  await waitForExit(pid, ORPHAN_STOP_TIMEOUT_MS);
+  let fate = orphanFate(pid, signature);
+  if (fate === "orphan") {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Best-effort.
+    }
+    await waitForExit(pid, ORPHAN_KILL_CONFIRM_MS);
+    fate = orphanFate(pid, signature);
+  }
+  return fate;
+}
+
+/**
  * Stop a worker orphaned by a previous owner and release its PID file.
  * Reports whether it actually exited.
  *
@@ -382,27 +414,7 @@ async function stopOrphanedWorker(
   workerLabel: string,
   signature: readonly string[],
 ): Promise<boolean> {
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    // Exited between the probe and the signal.
-  }
-
-  await waitForExit(pid, ORPHAN_STOP_TIMEOUT_MS);
-  // Identity is re-proven after every awaited gap, not carried by the PID:
-  // the orphan may have exited during the wait and the OS may have handed its
-  // PID to a stranger. Only a positive re-match escalates, and only a proven
-  // "gone" releases the slot.
-  let fate = orphanFate(pid, signature);
-  if (fate === "orphan") {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // Best-effort.
-    }
-    await waitForExit(pid, ORPHAN_KILL_CONFIRM_MS);
-    fate = orphanFate(pid, signature);
-  }
+  const fate = await terminateWorkerPid(pid, signature);
 
   if (fate !== "gone") {
     log.warn(
@@ -695,6 +707,35 @@ export function stopWorkerProcess(
     process.kill(current.pid, "SIGTERM");
   }
   return current;
+}
+
+/**
+ * Stop the worker behind `pidPath` and wait until it has exited, escalating to
+ * SIGKILL after {@link ORPHAN_STOP_TIMEOUT_MS}. Returns the status observed
+ * before stopping and whether the worker is confirmed gone.
+ *
+ * Use it when the caller must not proceed while the worker still holds its
+ * files open, such as before a workspace import swaps the databases. The PID
+ * file is released only once the worker is confirmed gone.
+ */
+export async function stopWorkerProcessAndWait(
+  pidPath: string,
+  entry: URL,
+  packagedEntry?: PackagedWorkerEntry,
+): Promise<{ before: WorkerProcessStatus; stopped: boolean }> {
+  const before = probeWorkerPidFile(pidPath, entry, packagedEntry);
+  if (before.status !== "running" || before.pid == null) {
+    return { before, stopped: true };
+  }
+  const fate = await terminateWorkerPid(
+    before.pid,
+    workerKindSignature(entry, packagedEntry),
+  );
+  if (fate !== "gone") {
+    return { before, stopped: false };
+  }
+  unlinkPidFileIfNames(pidPath, before.pid);
+  return { before, stopped: true };
 }
 
 // ---------------------------------------------------------------------------
