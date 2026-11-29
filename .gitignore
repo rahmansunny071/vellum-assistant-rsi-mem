@@ -63,17 +63,26 @@ worktrees/
 !.claude/skills/vellum-skills/
 !.claude/skills/cli-testing/
 !.claude/skills/add-mcp-integration/
+# amplifactory factory skills (tracked; synced from release tags by sync-root-factory)
+!.claude/skills/factory/
+!.claude/skills/factory-ci/
+!.claude/skills/factory-lesson/
+!.claude/skills/sync-root-factory/
 
 # Shared claude-skills symlinks (managed by claude-skills/setup)
 # These are gitignored because they're symlinks to the shared repo.
 # Repo-local commands now live in .claude/skills/<name>/ as local skill directories.
 .claude/commands/*.md
+# amplifactory factory stage prompts (tracked)
+!.claude/commands/design-issue.md
+!.claude/commands/build-from-design.md
+!.claude/commands/review-against-design.md
 .claude/phases/
 .plans/
 .private/
 temp.sh
 context.md
-/CLAUDE.md
+# /CLAUDE.md is tracked in this fork: it is the factory's agent guide (it imports AGENTS.md)
 .agents/*
 !.agents/skills/
 
@@ -157,3 +166,6 @@ __pycache__/
 
 # Archify diagram output (local artifacts)
 .archify/
+
+# amplifactory factory run logs (local, may include token counts)
+.factory/runs/
