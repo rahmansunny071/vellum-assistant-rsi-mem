@@ -154,7 +154,7 @@ def _compare(args: argparse.Namespace) -> int:
     try:
         base_path = Path(args.baseline) if args.baseline else baseline.current()
         verdict = compare(load_record(base_path), load_record(args.candidate), args.target)
-    except (CompareError, baseline.BaselineError) as err:
+    except (CompareError, baseline.BaselineError, RecordError, OSError, ValueError) as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     print(json.dumps(verdict.to_dict(), indent=1) if args.json else format_verdict(verdict))
@@ -169,7 +169,7 @@ def _baseline(args: argparse.Namespace) -> int:
             state = baseline.rollback()
         else:
             state = baseline.show()
-    except baseline.BaselineError as err:
+    except (baseline.BaselineError, RecordError, OSError, ValueError) as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     print(json.dumps(state, indent=1))

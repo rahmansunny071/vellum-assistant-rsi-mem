@@ -6,8 +6,10 @@ Rules (`docs/vellum-rsi-plan.md` 3.3):
 - Questions are paired by (persona, seed, question id); only pairs present in both records count.
 - Fewer paired seeds than the spec's `gate_min_seeds` is refused: one seed can't separate signal
   from noise.
-- PROMOTE when the target category gains at least `gate_margin` and no other category drops by more
-  than its noise band: max(`gate_noise_floor`, the spread of the baseline's per-seed accuracy).
+- Each category's noise band is max(`gate_noise_floor`, the spread of the baseline's per-seed
+  accuracy). PROMOTE when the target category gains at least max(`gate_margin`, its own noise band)
+  and no other category drops by more than its noise band.
+- Every category the baseline scored must still have paired questions in the candidate.
 - A PROMOTE on `dev` still needs one `--split test` run before the change is kept.
 """
 
@@ -16,6 +18,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 from rsi.record import accuracy_table
+from rsi.spec import Spec
 
 
 class CompareError(ValueError):
@@ -71,6 +74,9 @@ def compare(baseline: dict, candidate: dict, target: str) -> Verdict:
             f"candidate {candidate['spec_hash']}): the records used different evaluators"
         )
     spec = baseline["spec"]
+    for name, rec in (("baseline", baseline), ("candidate", candidate)):
+        if Spec(**rec["spec"]).hash() != rec["spec_hash"]:
+            raise CompareError(f"the {name} record's spec doesn't match its spec_hash (edited?)")
     if target not in spec["categories"]:
         raise CompareError(f"target {target!r} is not one of the spec's {spec['categories']}")
     base_items = {_key(it): it for it in baseline["items"]}
@@ -84,6 +90,9 @@ def compare(baseline: dict, candidate: dict, target: str) -> Verdict:
     cand_table = accuracy_table([cand_items[k] for k in paired_keys])
     if target not in base_table:
         raise CompareError(f"no paired questions in the target category {target!r}")
+    missing = {it["category"] for it in baseline["items"]} - set(base_table)
+    if missing:
+        raise CompareError(f"no paired questions in {sorted(missing)}: the candidate skipped them")
 
     margin = float(spec.get("gate_margin", 0.05))
     floor = float(spec.get("gate_noise_floor", 0.02))
@@ -96,11 +105,15 @@ def compare(baseline: dict, candidate: dict, target: str) -> Verdict:
         d = CategoryDelta(cat, base_table[cat]["n"], b, c, round(c - b, 6), band)
         deltas.append(d)
         if cat == target:
-            if d.delta < margin:
+            need = max(margin, band)
+            if d.delta < need:
                 promote = False
-                reasons.append(f"{cat} gained {d.delta:+.3f}, the margin is {margin:+.3f}")
+                reasons.append(
+                    f"{cat} gained {d.delta:+.3f}, it needs {need:+.3f} "
+                    f"(margin {margin:.3f}, noise band {band:.3f})"
+                )
             else:
-                reasons.append(f"{cat} gained {d.delta:+.3f} (margin {margin:+.3f})")
+                reasons.append(f"{cat} gained {d.delta:+.3f} (needed {need:+.3f})")
         elif d.delta < -band:
             promote = False
             reasons.append(f"{cat} dropped {d.delta:+.3f}, beyond its noise band {band:.3f}")

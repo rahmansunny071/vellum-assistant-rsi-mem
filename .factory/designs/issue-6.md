@@ -6,7 +6,9 @@
 - Pairing by (persona, seed, question id); unpaired questions are ignored and counted. Errors count
   as wrong (`accuracy_table`).
 - Noise band per category: max(noise_floor, max minus min of the baseline's per-seed accuracy).
-  Seed spread is the plan's "repeated seeds"; it is conservative with few questions per seed.
+  The target must clear max(margin, its own band), so one lucky answer on a small slice can't
+  promote (review finding). A category missing from the candidate and a record whose spec doesn't
+  re-hash to its `spec_hash` are refused.
 - `gate.py` joins the frozen paths: the promotion contract changes only in its own PR.
 - `baseline.json`: `{current, history}`; `set` refuses test-split records and a spec change;
   `rollback` pops the history. Written atomically (tmp file, then rename).

@@ -58,7 +58,7 @@ def test_gain_below_margin_rejected(spec):
     )
     v = compare(base, cand, "changing_facts")
     assert v.decision == "REJECT"
-    assert "margin" in v.reasons[0]
+    assert "needs" in v.reasons[0]
 
 
 def test_regression_elsewhere_rejected(spec):
@@ -154,3 +154,42 @@ def test_cli_compare_exit_codes(spec, tmp_path, monkeypatch, capsys):
     assert cli.main(["compare", "--candidate", str(a), "--target", "abstention", "--json"]) == 1
     out = capsys.readouterr().out
     assert json.loads(out[out.rindex('{\n "decision"') :])["decision"] == "REJECT"
+
+
+def test_target_gain_inside_its_noise_band_rejected(spec):
+    # Baseline changing_facts spreads 0.3 to 0.7 by seed; a +0.2 gain is noise.
+    base = make(spec, lambda c, p, s, i: i < (3 + 2 * s if c == "changing_facts" else 5))
+    cand = make(spec, lambda c, p, s, i: i < (5 + 2 * s if c == "changing_facts" else 5))
+    v = compare(base, cand, "changing_facts")
+    assert v.decision == "REJECT"
+    assert "noise band 0.400" in v.reasons[0]
+
+
+def test_skipped_category_refused(spec):
+    base = make(spec, base_right)
+    cand = make(spec, lambda *a: True)
+    cand["items"] = [it for it in cand["items"] if it["category"] != "abstention"]
+    with pytest.raises(CompareError, match="skipped"):
+        compare(base, cand, "changing_facts")
+
+
+def test_edited_spec_refused(spec):
+    base = make(spec, base_right)
+    cand = make(spec, lambda *a: True)
+    cand["spec"]["gate_margin"] = 0.001
+    with pytest.raises(CompareError, match="edited"):
+        compare(base, cand, "changing_facts")
+
+
+def test_cli_missing_record_is_refused_not_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("RSI_HOME", str(tmp_path))
+    args = [
+        "compare",
+        "--baseline",
+        str(tmp_path / "nope.json"),
+        "--candidate",
+        "x",
+        "--target",
+        "a",
+    ]
+    assert cli.main(args) == 2

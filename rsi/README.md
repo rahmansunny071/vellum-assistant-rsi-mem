@@ -62,9 +62,11 @@ PROMOTE, 1 for REJECT and 2 when the records can't be compared. The rules (spec 
 - Questions are paired by (persona, seed, question id); only pairs in both records count, and the
   number left out is reported.
 - At least `min_seeds` paired seeds, or the comparison is refused.
-- The target category gains at least `margin` (default +0.05).
-- No other category drops by more than its noise band: max(`noise_floor`, the spread of the
-  baseline's per-seed accuracy for that category).
+- Each category's noise band is max(`noise_floor`, the spread of the baseline's per-seed accuracy
+  for that category).
+- The target category gains at least max(`margin`, its own noise band); `margin` defaults to +0.05.
+- No other category drops by more than its noise band, and none may be missing from the candidate.
+- A record whose `spec` doesn't hash to its `spec_hash` (hand-edited) is refused.
 - A PROMOTE on `dev` is kept only after one `rsi eval --split test` run confirms it.
 
 `~/.vellum-rsi/baseline.json` points at the current baseline record and keeps every previous one.
