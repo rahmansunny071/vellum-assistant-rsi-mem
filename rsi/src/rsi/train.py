@@ -33,6 +33,7 @@ TRAIN_DIR = Path(__file__).resolve().parents[2] / "train"
 SFT_CONFIG = TRAIN_DIR / "sft.toml"
 GRPO_CONFIG = TRAIN_DIR / "grpo.toml"
 GRPO_REWARDS = TRAIN_DIR / "grpo_rewards.py"
+DPO_CONFIG = TRAIN_DIR / "dpo.toml"
 # mlx_lm_lora.train copies a `-c` YAML key only onto arguments whose parser default is None; these
 # have other defaults (5.10.2), so they are passed as flags, which win.
 MLX_LM_LORA_FLAGS = (
@@ -124,25 +125,30 @@ class SftConfig:
         }
 
 
-def load_sft_config(path: Path = SFT_CONFIG) -> SftConfig:
+def read_config(path: Path, required: dict[str, list[str]]) -> dict:
+    """A training TOML with every `required` section key present and a valid `valid_fraction`."""
     try:
         raw = tomllib.loads(Path(path).read_text())
-        for section, keys in {
-            "model": ["base"],
-            "lora": ["rank", "scale", "dropout", "num_layers"],
-            "train": ["iters", "batch_size", "learning_rate", "max_seq_length", "seed"],
-            "data": ["valid_fraction"],
-        }.items():
+        for section, keys in required.items():
             for key in keys:
                 raw[section][key]
     except FileNotFoundError:
         raise TrainError(f"no training config at {path}") from None
     except KeyError as err:
         raise TrainError(f"{path} is missing {err}") from None
-    cfg = SftConfig(raw)
-    if not 0 < cfg.valid_fraction < 1:
+    if not 0 < float(raw["data"]["valid_fraction"]) < 1:
         raise TrainError("data.valid_fraction must be between 0 and 1")
-    return cfg
+    return raw
+
+
+def load_sft_config(path: Path = SFT_CONFIG) -> SftConfig:
+    required = {
+        "model": ["base"],
+        "lora": ["rank", "scale", "dropout", "num_layers"],
+        "train": ["iters", "batch_size", "learning_rate", "max_seq_length", "seed"],
+        "data": ["valid_fraction"],
+    }
+    return SftConfig(read_config(path, required))
 
 
 def to_yaml(data: dict, indent: int = 0) -> str:
@@ -302,24 +308,13 @@ class GrpoConfig:
 
 
 def load_grpo_config(path: Path = GRPO_CONFIG) -> GrpoConfig:
-    try:
-        raw = tomllib.loads(Path(path).read_text())
-        for section, keys in {
-            "model": ["base"],
-            "lora": ["rank", "scale", "dropout", "num_layers"],
-            "train": ["iters", "group_size", "max_completion_length", "learning_rate", "seed"],
-            "data": ["valid_fraction", "system"],
-        }.items():
-            for key in keys:
-                raw[section][key]
-    except FileNotFoundError:
-        raise TrainError(f"no training config at {path}") from None
-    except KeyError as err:
-        raise TrainError(f"{path} is missing {err}") from None
-    cfg = GrpoConfig(raw)
-    if not 0 < cfg.valid_fraction < 1:
-        raise TrainError("data.valid_fraction must be between 0 and 1")
-    return cfg
+    required = {
+        "model": ["base"],
+        "lora": ["rank", "scale", "dropout", "num_layers"],
+        "train": ["iters", "group_size", "max_completion_length", "learning_rate", "seed"],
+        "data": ["valid_fraction", "system"],
+    }
+    return GrpoConfig(read_config(path, required))
 
 
 def mlx_lm_lora_command(config_file: Path, options: dict) -> list[str]:
@@ -474,15 +469,28 @@ def score_model(
 ) -> dict:
     """Serve the model, run convomem-arena's score_export on `rows`; return its summary."""
     check_test_rows(rows)
+    extra = ["--limit", str(limit)] if limit else []
+    run_score_export(rows, base, adapter, out, extra, judge_model, server, run)
+    return json.loads((out / "summary.json").read_text())
+
+
+def run_score_export(
+    rows: list[Path],
+    base: str,
+    adapter: Path | None,
+    out: Path,
+    extra: list[str],
+    judge_model: str,
+    server: Callable[..., ModelServer],
+    run: Run,
+) -> None:
+    """convomem-arena's score_export against a served model (`extra`: more score_export flags)."""
     with server(base=base, adapter=adapter) as srv:
         argv = [*arena_command(), "-m", "convomem_arena.score_export", "--rows"]
         argv += [str(r) for r in rows]
         argv += ["--model-url", srv.url, "--model", SERVED_MODEL, "--judge-model", judge_model]
-        argv += ["--out", str(out)]
-        if limit:
-            argv += ["--limit", str(limit)]
+        argv += ["--out", str(out), *extra]
         run(argv, check=True)
-    return json.loads((out / "summary.json").read_text())
 
 
 def compare_table(base: dict, adapted: dict) -> dict[str, dict]:
@@ -498,3 +506,159 @@ def compare_table(base: dict, adapted: dict) -> dict[str, dict]:
             "delta": None if a is None or b is None else round(a - b, 4),
         }
     return table
+
+
+# --------------------------------------------------------------------------- DPO
+
+
+@dataclass(frozen=True)
+class DpoConfig:
+    raw: dict
+
+    @property
+    def base(self) -> str:
+        return self.raw["model"]["base"]
+
+    @property
+    def valid_fraction(self) -> float:
+        return float(self.raw["data"]["valid_fraction"])
+
+    @property
+    def sample(self) -> dict:
+        return self.raw["sample"]
+
+    def mlx_options(self, data: Path, adapter: Path, base: str | None = None) -> dict:
+        """The `mlx_lm_lora.train -c` config for DPO on judged (chosen, rejected) pairs."""
+        t, lora = self.raw["train"], self.raw["lora"]
+        return {
+            "model": base or self.base,
+            "train": True,
+            "train_mode": "dpo",
+            "train_type": "lora",
+            "fuse": False,
+            "data": str(data),
+            "adapter_path": str(adapter),
+            "num_layers": int(lora["num_layers"]),
+            "lora_parameters": {
+                "rank": int(lora["rank"]),
+                "scale": float(lora["scale"]),
+                "dropout": float(lora["dropout"]),
+            },
+            **{k: t[k] for k in sorted(t)},
+        }
+
+
+def load_dpo_config(path: Path = DPO_CONFIG) -> DpoConfig:
+    required = {
+        "model": ["base"],
+        "lora": ["rank", "scale", "dropout", "num_layers"],
+        "train": ["iters", "beta", "learning_rate", "max_seq_length", "seed"],
+        "sample": ["samples", "temperature", "judge_model"],
+        "data": ["valid_fraction"],
+    }
+    raw = read_config(path, required)
+    if int(raw["sample"]["samples"]) < 2 or float(raw["sample"]["temperature"]) <= 0:
+        raise TrainError("sample.samples must be at least 2 and sample.temperature above 0")
+    return DpoConfig(raw)
+
+
+def judged_pairs(rows: list[dict], replies: list[dict]) -> list[dict]:
+    """One (chosen, rejected) pair per row that has a judged-right and a judged-wrong reply.
+
+    Replies without a verdict (errors) are never used.
+    """
+    by_id: dict[str, dict[bool, str]] = {}
+    for r in sorted(replies, key=lambda x: (x["id"], x.get("sample", 0))):
+        if r.get("right") is None or not r.get("reply"):
+            continue
+        by_id.setdefault(r["id"], {}).setdefault(bool(r["right"]), r["reply"])
+    pairs = []
+    for row in rows:
+        got = by_id.get(row["id"], {})
+        if True in got and False in got:
+            pairs.append(
+                {
+                    "persona": row["persona"],
+                    "prompt": row["prompt"],
+                    "chosen": got[True],
+                    "rejected": got[False],
+                }
+            )
+    return pairs
+
+
+def train_dpo(
+    categories: list[str],
+    export_dir: Path,
+    cfg: DpoConfig,
+    *,
+    base: str | None = None,
+    name: str | None = None,
+    limit: int | None = None,
+    run: Run = subprocess.run,
+    server: Callable[..., ModelServer] = ModelServer,
+    home: Path | None = None,
+) -> Path:
+    """Sample and judge replies of the base model on dev rows, then DPO on the judged pairs."""
+    if not categories:
+        raise TrainError("pass at least one category")
+    unknown = [c for c in categories if c not in CATEGORIES]
+    if unknown:
+        raise TrainError(f"unknown category {', '.join(unknown)}")
+    root = home or models_dir()
+    name = name or f"dpo-{'-'.join(categories)}-{time.strftime('%Y%m%d-%H%M%S')}"
+    adapter = root / "adapters" / name
+    if adapter.exists():
+        raise TrainError(f"{adapter} exists; pick another --name")
+    files = [export_dir / f"{c}.jsonl" for c in categories]
+    rows = [r for c, f in zip(categories, files, strict=True) for r in read_export(f, c)]
+    held_out = sorted({r["persona"] for r in rows if persona_split(r["persona"]) == "test"})
+    if held_out:
+        raise TrainError(f"export has {len(held_out)} test persona(s); trainers read dev only")
+    model = base or cfg.base
+    data = root / "data" / name
+    samples = data / "samples"
+    s = cfg.sample
+    extra = ["--samples", str(int(s["samples"])), "--temperature", str(float(s["temperature"]))]
+    if limit:
+        extra += ["--limit", str(limit)]  # score_export takes the first `limit` rows of each file
+        rows = [r for c in categories for r in [x for x in rows if x["category"] == c][:limit]]
+    started = time.time()
+    run_score_export(files, model, None, samples, extra, str(s["judge_model"]), server, run)
+    sample_seconds = round(time.time() - started)
+    replies = [
+        json.loads(x)
+        for x in (samples / "replies.jsonl").read_text(encoding="utf-8").splitlines()
+        if x.strip()
+    ]
+    pairs = judged_pairs(rows, replies)
+    if not pairs:
+        raise TrainError("no row got both a right and a wrong reply; nothing to train on")
+    counts = prepare_data(
+        pairs,
+        data,
+        cfg.valid_fraction,
+        lambda p: {"prompt": p["prompt"], "chosen": p["chosen"], "rejected": p["rejected"]},
+    )
+    adapter.mkdir(parents=True)
+    options = cfg.mlx_options(data, adapter, model)
+    config_file = adapter / "rsi_dpo_config.yaml"
+    config_file.write_text(to_yaml(options) + "\n")
+    manifest = {
+        "kind": "dpo",
+        "categories": categories,
+        "base": model,
+        "config": cfg.raw,
+        "data": {"rows": len(rows), "pairs": len(pairs), **counts},
+        "sample_seconds": sample_seconds,
+        "export": str(export_dir),
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    started = time.time()
+    run(mlx_lm_lora_command(config_file, options), check=True)
+    if not (adapter / "adapters.safetensors").exists():
+        raise TrainError(f"mlx-lm-lora wrote no adapters.safetensors in {adapter}; see its output")
+    manifest["train_seconds"] = round(time.time() - started)
+    (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    return adapter

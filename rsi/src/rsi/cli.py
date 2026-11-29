@@ -188,6 +188,14 @@ def build_parser() -> argparse.ArgumentParser:
     gr.add_argument("--base", help="override the config's base model")
     gr.add_argument("--name", help="adapter folder name under ~/.vellum-rsi/models/adapters/")
 
+    dp = tsub.add_parser("dpo", help="DPO adapter from judged answer pairs on dev rows")
+    dp.add_argument("--categories", required=True, help="comma list of categories")
+    dp.add_argument("--export", required=True, help="train_export --split dev output folder")
+    dp.add_argument("--config", default=None, help="training config (default: rsi/train/dpo.toml)")
+    dp.add_argument("--base", help="override the config's base model")
+    dp.add_argument("--name", help="adapter folder name under ~/.vellum-rsi/models/adapters/")
+    dp.add_argument("--limit", type=int, help="first N rows of each category")
+
     em = sub.add_parser("eval-model", help="judge base vs base+adapter on test-persona rows")
     em.add_argument("--rows", nargs="+", required=True, help="train_export --split test files")
     em.add_argument("--base", required=True, help="base model (as served by mlx_lm.server)")
@@ -239,7 +247,17 @@ def _train(args: argparse.Namespace) -> int:
 
     export = Path(args.export).expanduser()
     try:
-        if args.kind == "grpo":
+        if args.kind == "dpo":
+            dpo = train.load_dpo_config(Path(args.config)) if args.config else None
+            adapter = train.train_dpo(
+                [c.strip() for c in args.categories.split(",") if c.strip()],
+                export,
+                dpo or train.load_dpo_config(),
+                base=args.base,
+                name=args.name,
+                limit=args.limit,
+            )
+        elif args.kind == "grpo":
             cfg = train.load_grpo_config(Path(args.config)) if args.config else None
             categories = [c.strip() for c in args.categories.split(",") if c.strip()]
             adapter = train.train_grpo(

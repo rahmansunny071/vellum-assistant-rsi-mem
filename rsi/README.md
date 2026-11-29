@@ -211,6 +211,27 @@ uv run rsi eval-model --base mlx-community/Qwen3-1.7B-4bit \
 - exact_match can be gamed (hedged lists, echoed questions). Report judged accuracy from
   `eval-model` only, never the training reward.
 
+### DPO from judged pairs: `rsi train dpo`
+
+```bash
+uv run rsi train dpo --categories changing_facts,abstention,preferences \
+  --export ~/.vellum-rsi/models/export-dev [--limit 100]
+uv run rsi eval-model --base mlx-community/Qwen3-1.7B-4bit \
+  --adapter ~/.vellum-rsi/models/adapters/<name> --rows <test export>/changing_facts.jsonl
+```
+
+- **Pairs:** the base model (`mlx_lm.server`, no adapter) answers each dev row `sample.samples`
+  times at `sample.temperature` through convomem-arena's `score_export --samples` (it needs
+  convomem-arena with #53), and the official judges label every reply. A row with a judged-right
+  and a judged-wrong reply gives one pair, `{prompt, chosen, rejected}`; replies without a verdict
+  are never used. Any category works, since the judges score them all.
+- **Config:** `rsi/train/dpo.toml` (base `mlx-community/Qwen3-1.7B-4bit`, the GRPO base, so the two
+  compare on one model; sampling; DPO beta and loss; LoRA; iterations). Written as mlx-lm-lora's
+  YAML (`train_mode: dpo`, `fuse: false`); the reference model is the base.
+- **Data:** test personas are refused before any sampling; pairs are split into train and valid by
+  persona like SFT. Sampled replies stay in `~/.vellum-rsi/models/data/<name>/samples/`.
+- Sampling costs `samples` model replies plus judge calls per row: use `--limit` for a first run.
+
 ## `rsi compare` and the baseline
 
 ```bash

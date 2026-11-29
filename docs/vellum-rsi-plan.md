@@ -396,6 +396,11 @@ Three ways to beat the score, cheapest first, all scored by the same evaluator a
    `exact_match` (`rsi/train/grpo_rewards.py`). It is scored the same way with `rsi eval-model`;
    the reward itself is never reported. Results table: pending the first run on the Mac.
 
+   `rsi train dpo` (#18) is the cheaper preference route on the same base: the base model answers
+   each dev row several times, the official judges label the replies, and one judged-right and one
+   judged-wrong reply per row make a DPO pair (mlx-lm-lora, `rsi/train/dpo.toml`). Scored with
+   `rsi eval-model` against GRPO on the same test personas. Results table: pending the first run.
+
 The Python side (eval runner, optimizers, trainers) lives in a new `rsi/` uv subproject, so ML
 dependencies never enter the Bun workspace. The evaluator stays in convomem-arena, pinned by version,
 which keeps it frozen from this repo's point of view.
