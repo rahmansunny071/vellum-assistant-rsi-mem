@@ -274,6 +274,13 @@ a **memory failure** (evidence never injected) apart from an **answering failure
 (evidence injected, answer still wrong). Only memory failures are targets for memory
 tuning.
 
+`rsi diagnose <run-id>` (#8, `rsi/README.md`) labels every wrong answer from what `vellum_eval`
+measured per question with string matching: `write_miss` (answer in no concept page),
+`retrieval_miss` (in a page, not injected), `answer_miss` (injected, still wrong),
+`over_injection` (abstention answered wrongly while memory was injected), `no_memory` (non-fact
+question, nothing injected) and `error`. Labels go to `failures.jsonl` and per-category counts into
+the record; write and retrieval misses are the memory failures to tune.
+
 ### 3.2 What gets tuned, cheapest first
 
 1. **Config parameters**, by black-box search (Optuna-style) over Stage B:

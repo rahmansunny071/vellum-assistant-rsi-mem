@@ -17,3 +17,8 @@ def runs_dir() -> Path:
 def repo_root() -> Path:
     """The vellum-assistant-rsi-mem checkout this package lives in."""
     return Path(__file__).resolve().parents[3]
+
+
+def safe_name(name: str) -> str:
+    """A persona file name as a folder name."""
+    return "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
