@@ -22,7 +22,8 @@ mistaken one, when a cheap guard would prevent it; or a test that falsely passes
 filed as an `improvement` issue. Change this line to `hardening` before a first formal release.
 
 ## Real data
-Real data: allowed. Agents may read real data on the maintainer's machine when a task needs it.
+Real data: never. Agents do not read real user data. The maintainer runs shapes-only scripts (record
+types, field names, counts, never values) and replies with the output.
 
 At every level: never commit real data, and never quote values from it in issues, PRs or commits (field
 names, counts and shapes only). Tests use synthetic fixtures only. Read real data where it lives; never
