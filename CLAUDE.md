@@ -75,10 +75,14 @@ Always, from `assistant/`:
 2. `bun run lint:unused`
 3. `bunx tsc --noEmit` (or `bun run typecheck:fast` where memory is tight)
 4. `bun run generate:openapi -- --check`
-5. `bun test <file>` for every test file the PR adds or changes, and every `*.test.ts` next to a
-   source file it changes. Never run `bun test` unscoped (see `AGENTS.md` → Testing).
-6. When the PR changes `assistant/src/memory/**` or `assistant/src/telemetry/**`:
-   `bun test src/memory src/telemetry` as well.
+5. `bun test <file>`, one file per process, for every test file the PR adds or changes and every
+   `*.test.ts` in a directory whose source it changes. Never run `bun test` unscoped or on a whole
+   directory in one process (see `AGENTS.md` → Testing): `mock.module` is process-global, so files
+   break each other (`scripts/test.ts` explains it).
+6. When the PR changes memory or telemetry code, all of their test files, one per process:
+   `find src/plugins/defaults/memory src/plugins/defaults/mlflow-tracing src/telemetry -name '*.test.ts' | xargs -P 8 -n 1 bun test`
+   (about 190 files, under a minute on 8 cores). Run it as a normal user: two tests in
+   `buffer-file.test.ts` and `consolidation-job.test.ts` check permission errors and fail as root.
 
 When the PR changes another workspace package, also run that package's
 `.github/workflows/pr-<package>.yaml` steps locally. When a Python subproject exists (`rsi/`), its own
