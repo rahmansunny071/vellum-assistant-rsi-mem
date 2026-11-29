@@ -74,7 +74,9 @@ read-path candidate sees the same memory as the baseline, so `rsi eval` keeps th
 - the vellum-assistant commit of `--source`;
 - the SHA-256 of the clean bundle.
 
-The judge and the split are not in the key: they don't change memory. When `--source` has
+The judge and the split are not in the key: they don't change memory. A snapshot keeps the config and files that were active when
+it was built, so only runs without read-path changes (the baseline, pure write-path candidates)
+store snapshots; read-path candidates only reuse them. When `--source` has
 uncommitted changes under `assistant/`, `cli/`, `packages/` or `gateway/` there is no trustworthy
 key, so memory is built fresh. `--no-snapshot-cache` always builds fresh. Delete the cache folder
 to drop every snapshot.

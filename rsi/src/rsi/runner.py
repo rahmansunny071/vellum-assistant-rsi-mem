@@ -50,6 +50,9 @@ class VellumEvalRunner:
     """Stage A cache; None builds memory on every run."""
     write_signature: dict = field(default_factory=dict)
     """The candidate's write-path signature, part of the cache key (empty for read-path)."""
+    store_snapshots: bool = True
+    """False when the overlay has read-path parts: a snapshot keeps the config and files active when
+    it was built, so storing it would hand them to the baseline and other candidates."""
     last_cache: str = field(default="", init=False)
     """What the last run did with the cache: "hit", "stored", "miss" or "off"."""
 
@@ -120,7 +123,8 @@ class VellumEvalRunner:
         elif hit:
             self.last_cache = "hit"
         else:
-            self.last_cache = "stored" if self.cache.store(key, out) else "miss"
+            stored = self.store_snapshots and self.cache.store(key, out)
+            self.last_cache = "stored" if stored else "miss"
         return run_dir
 
 

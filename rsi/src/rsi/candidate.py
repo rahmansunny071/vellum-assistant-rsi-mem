@@ -79,6 +79,13 @@ class Candidate:
             return True
         return any(not key.startswith(READ_PREFIXES) for key in self.config)
 
+    @property
+    def has_read_path(self) -> bool:
+        """True when the candidate also changes read-path prompts or keys."""
+        if any(not SURFACES[s][1] for s in self.prompts):
+            return True
+        return any(key.startswith(READ_PREFIXES) for key in self.config)
+
     def write_signature(self) -> dict:
         """What of this candidate shapes the built memory: write-path prompt hashes and keys."""
         prompts = {

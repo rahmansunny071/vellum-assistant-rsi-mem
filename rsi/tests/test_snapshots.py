@@ -101,7 +101,7 @@ def test_runner_reuses_across_runs_and_keys_write_path(tmp_path, source, monkeyp
     spec = load_spec(SPEC)
     cache = SnapshotCache(tmp_path / "cache")
 
-    def runner(sig=None):
+    def runner(sig=None, store=True):
         return VellumEvalRunner(
             source=source,
             instance="i",
@@ -109,8 +109,13 @@ def test_runner_reuses_across_runs_and_keys_write_path(tmp_path, source, monkeyp
             clean_bundle=bundle,
             cache=cache,
             write_signature=sig or {},
+            store_snapshots=store,
         )
 
+    # A read-path candidate that builds first must not leave its overlay in the cache.
+    r = runner(store=False)
+    r.run(spec, "p.json", 0, tmp_path / "z")
+    assert r.last_cache == "miss" and not cache.has(cache_key_for(spec, bundle))
     r = runner()
     r.run(spec, "p.json", 0, tmp_path / "a")
     assert r.last_cache == "stored" and "--reuse-snapshot" not in calls[-1]
@@ -120,6 +125,14 @@ def test_runner_reuses_across_runs_and_keys_write_path(tmp_path, source, monkeyp
     r = runner({"config": {"memory.substrate.k": 1}})
     r.run(spec, "p.json", 0, tmp_path / "c")
     assert r.last_cache == "stored" and "--reuse-snapshot" not in calls[-1]
+
+
+def cache_key_for(spec, bundle):
+    from rsi.snapshots import file_sha256
+
+    return cache_key(
+        spec, "p.json", 0, write_signature={}, source_rev="a" * 40, bundle_sha=file_sha256(bundle)
+    )
 
 
 def test_runner_without_cache_or_with_dirty_source(tmp_path, source, monkeypatch):

@@ -115,11 +115,14 @@ def test_runner_carries_overlay_and_write_signature(tmp_path):
     assert r.write_signature == {}
     read = load_candidate(write(tmp_path / "r", SELECTOR, {"selector.md": "x"}))
     assert cli.make_runner(args, read).write_signature == {}
+    assert not cli.make_runner(args, read).store_snapshots
+    assert cli.make_runner(args, None).store_snapshots
     write_c = load_candidate(
         write(tmp_path / "w", 'id = "w"\n[config]\n"memory.substrate.k" = 1\n')
     )
     r = cli.make_runner(args, write_c)
     assert r.write_signature == {"prompts": {}, "config": {"memory.substrate.k": 1}}
+    assert r.store_snapshots
     assert r.extra_args == ["--config", "memory.substrate.k=1"]
     off = _eval_args(tmp_path, "--clean-bundle", str(bundle), "--no-snapshot-cache")
     assert cli.make_runner(off, None).cache is None

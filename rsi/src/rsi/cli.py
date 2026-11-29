@@ -206,6 +206,7 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
         # memory and read-path candidates share the baseline's.
         cache=None if args.no_snapshot_cache else SnapshotCache.default(),
         write_signature=cand.write_signature() if cand else {},
+        store_snapshots=not (cand and cand.has_read_path),
     )
 
 
