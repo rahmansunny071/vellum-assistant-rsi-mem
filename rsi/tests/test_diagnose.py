@@ -54,6 +54,11 @@ def _run_root(tmp_path):
         d.mkdir(parents=True)
         data = rows if stamp.endswith("1") else rows[:1] * 3  # older run is ignored
         (d / "scores.jsonl").write_text("".join(json.dumps(r) + "\n" for r in data))
+        (d / "summary.json").write_text("{}")
+    crashed = root / "vellum-eval" / "p_0.json-s0" / "20261129-2"
+    crashed.mkdir()
+    (crashed / "scores.jsonl").write_text(json.dumps({"question_id": "x", "category": "a"}) + "\n")
+    (root / "vellum-eval" / "stray").mkdir()
     (root / "record.json").write_text(json.dumps({"schema": 1, "personas": ["p 0.json"]}))
     return root
 

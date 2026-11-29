@@ -22,6 +22,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from rsi.paths import safe_name
+from rsi.runner import newest_run_dir
 
 LABELS = (
     "write_miss",
@@ -54,15 +55,24 @@ def label(row: dict) -> str | None:
 def _runs(run_root: Path) -> list[tuple[str, int, Path]]:
     """(persona dir, seed, scores.jsonl) for each (persona, seed) folder under a record's folder.
 
-    A folder can hold more than one vellum_eval run; the newest is the one the record read.
+    A folder can hold more than one vellum_eval run; the newest with a `summary.json` is the one
+    the record read. Folders that aren't `<persona>-s<seed>` are skipped.
     """
     out = []
-    for folder in sorted(p for p in (run_root / "vellum-eval").iterdir() if p.is_dir()):
-        runs = sorted(folder.glob("*/scores.jsonl"))
-        if not runs:
-            continue
+    root = run_root / "vellum-eval"
+    if not root.is_dir():
+        return out
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
         persona, _, seed = folder.name.rpartition("-s")
-        out.append((persona, int(seed), runs[-1]))
+        if not persona or not seed.isdigit():
+            continue
+        try:
+            run_dir = newest_run_dir(folder)
+        except RuntimeError:
+            continue
+        scores = run_dir / "scores.jsonl"
+        if scores.exists():
+            out.append((persona, int(seed), scores))
     return out
 
 
