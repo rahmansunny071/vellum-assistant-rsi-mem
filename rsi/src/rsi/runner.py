@@ -40,6 +40,8 @@ class VellumEvalRunner:
     """vellum-assistant checkout used by vellum_eval (`--source`)."""
     instance: str
     """A dedicated, freshly hatched test instance; never an everyday assistant."""
+    clean_bundle: Path | None = None
+    """`.vbundle` of the freshly hatched instance, restored before every build (`--baseline`)."""
     command: list[str] = field(default_factory=default_command)
     local_root: Path | None = None
     reuse_snapshot: bool = True
@@ -84,6 +86,7 @@ class VellumEvalRunner:
             spec.judge_base_url,
             "--out",
             str(out),
+            *(["--baseline", str(self.clean_bundle)] if self.clean_bundle else []),
             *(["--reuse-snapshot"] if self.reuse_snapshot else []),
             *self.extra_args,
         ]

@@ -27,14 +27,28 @@ interpreter, where convomem-arena isn't installed, so the eval fails.
 
 Evals run only against a dedicated, freshly hatched instance (`vellum hatch --disable-platform`),
 never an everyday assistant: building memory restores snapshots over the instance's workspace. The
-judge runs on local Ollama (`qwen3:30b-a3b` by default); no paid endpoints.
+judge runs on local Ollama (`qwen3:30b-a3b` by default); no paid endpoints. The instance needs
+convomem-arena's `vellum_eval` setup (MLflow tracing on, a profile for every memory call site; see
+convomem-arena's "evaluate a personal assistant" guide), and convomem-arena from `main` after
+issue #49 (the candidate overlay).
+
+Once the instance is set up, save it as the **clean bundle**, which `vellum_eval` restores before
+every build so each run starts from the same empty memory and config:
+
+```bash
+vellum backup vellum-rsi-eval --output ~/.vellum-rsi/eval/baseline.vbundle
+```
 
 ## `rsi eval`
 
 ```bash
 uv run rsi eval --instance vellum-rsi-eval --source .. [--seeds 0,1] [--split test] \
-  [--local-root ~/data/convomem] [--candidate baseline] [--mlflow-url http://127.0.0.1:5055]
+  [--local-root ~/data/convomem] [--candidate <folder>] [--clean-bundle <vbundle>] \
+  [--mlflow-url http://127.0.0.1:5055]
 ```
+
+Without `--candidate` it scores the untuned instance (candidate `baseline`). `--clean-bundle`
+defaults to `~/.vellum-rsi/eval/baseline.vbundle`; `rsi eval` stops if it is missing.
 
 For each persona and seed in the spec it runs `vellum_eval` into
 `~/.vellum-rsi/runs/<run-id>/vellum-eval/<persona>-s<seed>/`, then merges the runs into
@@ -45,6 +59,44 @@ It refuses to run when the evaluator has uncommitted or untracked changes: `rsi/
 that loads the spec and scores runs (`src/rsi/spec.py`, `src/rsi/record.py`) and the gate
 (`src/rsi/gate.py`). A record must name the exact evaluator that produced it (its `git_sha`). Change
 any of these in a PR of its own.
+
+## Candidates
+
+A candidate is a folder with `candidate.toml` and the prompt files it names. Optimizers only write
+these folders; they never touch Vellum code.
+
+```toml
+id = "selector-v2"                # lowercase, not "baseline"
+parent = "baseline"               # what it was derived from
+description = "Shorter selector prompt"
+
+[prompts]                         # surface = file in this folder
+selector = "selector.md"
+
+[config]                          # memory.* keys, set with `assistant config set`
+"memory.v3.someLaneSize" = 12
+```
+
+| Prompt surface | Config key it sets | Path |
+|---|---|---|
+| `selector` | `memory.v3.selectorPromptPath` | read |
+| `router` | `memory.v2.router.router_prompt_path` | read |
+| `consolidation` | `memory.substrate.consolidation_prompt_path` | write |
+| `retrospective` | `memory.retrospective.promptPath` | write |
+
+`rsi eval --candidate <folder>` passes the candidate to `vellum_eval` as an overlay: the prompt files
+are copied to `rsi-candidate/<id>/` in the workspace and the keys are set, after every restore of the
+clean bundle. Each run starts from the clean instance, so nothing has to be undone afterwards.
+
+Rules: config keys must be under `memory.`, can't be the keys the harness sets to build and freeze
+memory (`memory.retrospective.enabled`, the sweep keys, `consolidation_max_buffer_lines`), and can't
+be the prompt-path keys (use `[prompts]`). Prompt files must be regular files in the folder, not
+empty, at most 1 MiB. A candidate that changes a write-path surface or any key outside `memory.v3.`
+and `memory.v2.router.` is a write-path candidate: it never reuses a memory snapshot.
+
+The record keeps the candidate's id and parent, and in `candidate_meta` its surfaces, config, the
+write-path flag and a SHA-256 of each prompt file, never the prompt text. `rsi compare` works on it
+unchanged.
 
 ## `rsi compare` and the baseline
 
