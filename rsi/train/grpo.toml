@@ -1,0 +1,30 @@
+# GRPO on a small local model with mlx-lm-lora (rsi train grpo), reward = convomem-arena exact_match.
+# Data: train_export rows of fact categories (dev personas only); the prompt is the context-mode prompt.
+
+[model]
+base = "mlx-community/Qwen3-1.7B-4bit"
+
+[lora]
+rank = 8
+scale = 20.0
+dropout = 0.0
+num_layers = 16
+
+[train]
+iters = 300
+batch_size = 1
+group_size = 4                # completions sampled per prompt
+max_completion_length = 256
+temperature = 0.8
+beta = 0.04                   # KL to the reference model
+learning_rate = 1e-5
+max_seq_length = 12288
+grad_checkpoint = true
+steps_per_eval = 50
+save_every = 50
+val_batches = 10
+seed = 0
+
+[data]
+valid_fraction = 0.1
+system = "Answer the user's question from the conversations. Be brief; if they don't say, say so."

@@ -186,6 +186,31 @@ uv run rsi eval-model --base mlx-community/Qwen3-4B-Instruct-2507-4bit \
 - Training loss and exact-match rewards are not results; only judged accuracy on test personas is.
   Data, adapters and scores stay under `~/.vellum-rsi/models/`.
 
+### GRPO: `rsi train grpo`
+
+```bash
+export RSI_MLX_PYTHON="uv run --extra train --with ../../convomem-arena python"   # both packages
+$A --split dev --categories changing_facts,user_facts --out ~/.vellum-rsi/models/export-dev
+uv run rsi train grpo --categories changing_facts,user_facts --export ~/.vellum-rsi/models/export-dev
+uv run rsi eval-model --base mlx-community/Qwen3-1.7B-4bit \
+  --adapter ~/.vellum-rsi/models/adapters/<name> --rows <test export>/changing_facts.jsonl
+```
+
+- **Config:** `rsi/train/grpo.toml` (base `mlx-community/Qwen3-1.7B-4bit`, group size, completion
+  length, temperature, KL beta, iterations, learning rate, the system prompt). Written as
+  mlx-lm-lora's YAML (`train_mode: grpo`, `fuse: false`) into the adapter folder with a
+  `manifest.json`. Keys mlx-lm-lora can't take from a config file (group size, completion length,
+  temperature) are also passed as flags. A run that ends without `adapters.safetensors` fails.
+- **Reward:** `rsi/train/grpo_rewards.py` registers `convomem_exact`, convomem-arena's
+  `exact_match` on the reply with any `<think>` block dropped. The training Python loads it, so
+  `RSI_MLX_PYTHON` needs mlx-lm-lora and convomem-arena. Only fact categories are accepted
+  (`user_facts`, `assistant_facts`, `changing_facts`), since exact_match scores nothing else.
+- **Data:** the same persona split and test-persona refusal as SFT; each row is
+  `{prompt, answer, system, type}`, with `type` holding the category, question and evidence as
+  JSON for the reward.
+- exact_match can be gamed (hedged lists, echoed questions). Report judged accuracy from
+  `eval-model` only, never the training reward.
+
 ## `rsi compare` and the baseline
 
 ```bash

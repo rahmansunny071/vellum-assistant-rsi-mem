@@ -391,6 +391,11 @@ Three ways to beat the score, cheapest first, all scored by the same evaluator a
    rows with the official judges (convomem-arena's `score_export`). Results table: pending the first
    run on the Mac.
 
+   `rsi train grpo` (#17) trains a GRPO adapter on Qwen3-1.7B with mlx-lm-lora from
+   `rsi/train/grpo.toml` on `changing_facts` and `user_facts`, rewarded by convomem-arena's
+   `exact_match` (`rsi/train/grpo_rewards.py`). It is scored the same way with `rsi eval-model`;
+   the reward itself is never reported. Results table: pending the first run on the Mac.
+
 The Python side (eval runner, optimizers, trainers) lives in a new `rsi/` uv subproject, so ML
 dependencies never enter the Bun workspace. The evaluator stays in convomem-arena, pinned by version,
 which keeps it frozen from this repo's point of view.
