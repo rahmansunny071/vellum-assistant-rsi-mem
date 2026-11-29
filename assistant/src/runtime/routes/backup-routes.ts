@@ -47,6 +47,7 @@ import { getMemoryCheckpoint } from "../../persistence/checkpoints.js";
 import { getLogger } from "../../util/logger.js";
 import { getWorkspaceDir, getWorkspaceHooksDir } from "../../util/platform.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
+import { withWorkersPausedForImport } from "../migrations/import-workers.js";
 import { DefaultPathResolver } from "../migrations/vbundle-import-analyzer.js";
 import { BadRequestError, RouteError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -205,10 +206,12 @@ export async function handleBackupRestore({ body }: RouteHandlerArgs) {
       getWorkspaceHooksDir(),
     );
 
-    const result = await restoreFromSnapshot(snapshotPath, {
-      pathResolver,
-      workspaceDir: getWorkspaceDir(),
-    });
+    const result = await withWorkersPausedForImport(() =>
+      restoreFromSnapshot(snapshotPath, {
+        pathResolver,
+        workspaceDir: getWorkspaceDir(),
+      }),
+    );
 
     invalidateConfigCache();
 

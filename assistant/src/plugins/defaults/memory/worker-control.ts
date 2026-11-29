@@ -14,6 +14,7 @@ import {
   spawnWorkerProcess,
   type SpawnWorkerProcessOptions,
   stopWorkerProcess,
+  stopWorkerProcessAndWait,
   WorkerProcessSpawnError,
   type WorkerProcessStatus,
 } from "../../../util/worker-process.js";
@@ -78,6 +79,21 @@ export async function spawnMemoryWorkerProcess(
  */
 export function stopMemoryWorkerProcess(): WorkerProcessStatus {
   return stopWorkerProcess(
+    getMemoryWorkerPidPath(),
+    MEMORY_WORKER_ENTRY,
+    "memory",
+  );
+}
+
+/**
+ * Stop the worker process and wait until it has exited (SIGKILL after the
+ * stop timeout). See {@link stopWorkerProcessAndWait}.
+ */
+export function stopMemoryWorkerProcessAndWait(): Promise<{
+  before: WorkerProcessStatus;
+  stopped: boolean;
+}> {
+  return stopWorkerProcessAndWait(
     getMemoryWorkerPidPath(),
     MEMORY_WORKER_ENTRY,
     "memory",

@@ -58,6 +58,7 @@ import {
   validateGcsSignedUrl,
   type ValidateGcsSignedUrlOptions,
 } from "../migrations/gcs-signed-url.js";
+import { withWorkersPausedForImport } from "../migrations/import-workers.js";
 import {
   JobAlreadyInProgressError,
   migrationJobs,
@@ -1020,14 +1021,15 @@ export async function handleMigrationImport(
 
     // Close the live SQLite connection before overwriting assistant.db on disk.
     // The singleton will be lazily reopened on the next getDb() call.
-    resetDb();
-
-    const result = commitImport({
-      archiveData: fileData,
-      pathResolver,
-      preValidatedManifest: validation.manifest,
-      preValidatedEntries: validation.entries,
-      workspaceDir: getWorkspaceDir(),
+    const result = await withWorkersPausedForImport(() => {
+      resetDb();
+      return commitImport({
+        archiveData: fileData,
+        pathResolver,
+        preValidatedManifest: validation.manifest,
+        preValidatedEntries: validation.entries,
+        workspaceDir: getWorkspaceDir(),
+      });
     });
 
     if (!result.ok) {
@@ -1519,20 +1521,22 @@ async function runGcsImport(
   const credentialImportWarningSink: CredentialWarningSink = { warnings: [] };
 
   try {
-    result = await streamCommitImport({
-      source: taggedSource,
-      pathResolver,
-      workspaceDir: getWorkspaceDir(),
-      importCredentials: async (bundleCredentials) => {
-        // We can't mutate `result.report.warnings` in place here — the
-        // streaming importer hasn't returned its report yet. Accumulate
-        // into a sidecar and merge into the final report below.
-        credentialsImported = await importBundleCredentialsIntoCes(
-          bundleCredentials,
-          credentialImportWarningSink,
-        );
-      },
-    });
+    result = await withWorkersPausedForImport(() =>
+      streamCommitImport({
+        source: taggedSource,
+        pathResolver,
+        workspaceDir: getWorkspaceDir(),
+        importCredentials: async (bundleCredentials) => {
+          // We can't mutate `result.report.warnings` in place here: the
+          // streaming importer hasn't returned its report yet. Accumulate
+          // into a sidecar and merge into the final report below.
+          credentialsImported = await importBundleCredentialsIntoCes(
+            bundleCredentials,
+            credentialImportWarningSink,
+          );
+        },
+      }),
+    );
   } catch (err) {
     if (isFetchBodyError(err)) {
       log.error(
@@ -1715,17 +1719,19 @@ async function handleMigrationImportFromPath(
   const credentialImportWarningSink: CredentialWarningSink = { warnings: [] };
 
   try {
-    const result = await streamCommitImport({
-      source,
-      pathResolver,
-      workspaceDir: getWorkspaceDir(),
-      importCredentials: async (bundleCredentials) => {
-        credentialsImported = await importBundleCredentialsIntoCes(
-          bundleCredentials,
-          credentialImportWarningSink,
-        );
-      },
-    });
+    const result = await withWorkersPausedForImport(() =>
+      streamCommitImport({
+        source,
+        pathResolver,
+        workspaceDir: getWorkspaceDir(),
+        importCredentials: async (bundleCredentials) => {
+          credentialsImported = await importBundleCredentialsIntoCes(
+            bundleCredentials,
+            credentialImportWarningSink,
+          );
+        },
+      }),
+    );
 
     if (!result.ok) {
       throwImportCommitFailure(result);

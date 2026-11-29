@@ -598,7 +598,9 @@ Failure labels for the 19 wrong answers (`rsi diagnose`):
 personas' vectors still in the index. Logging the score record to MLflow failed with HTTP 405
 (the traces did reach MLflow; the record is kept locally). During restores the memory worker
 sometimes did not come back, and a local watchdog restarted it; the build now fails loudly when
-no retrospective runs (convomem-arena#57).
+no retrospective runs (convomem-arena#57). The import path now stops the memory worker before
+the swap and starts it again after, and reopens the daemon log (#40), so the watchdog is no longer
+needed.
 
 ## Decisions (2026-11-15)
 

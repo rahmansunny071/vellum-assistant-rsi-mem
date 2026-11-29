@@ -1,9 +1,14 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
-import { getLogger, initLogger, LOG_FILE_PATTERN } from "../util/logger.js";
+import {
+  getLogger,
+  initLogger,
+  LOG_FILE_PATTERN,
+  reopenLogFile,
+} from "../util/logger.js";
 
 // ---------------------------------------------------------------------------
 // Test rationale
@@ -52,6 +57,8 @@ async function waitForDailyLogFile(dir: string): Promise<void> {
 
 const dirA = mkdtempSync(join(tmpdir(), "logger-rebind-A-"));
 const dirB = mkdtempSync(join(tmpdir(), "logger-rebind-B-"));
+const dirC = mkdtempSync(join(tmpdir(), "logger-reopen-C-"));
+const movedDir = mkdtempSync(join(tmpdir(), "logger-moved-"));
 
 afterAll(() => {
   // Detach the module-level rootLogger from the temp dirs we're about to
@@ -60,6 +67,8 @@ afterAll(() => {
   initLogger({ dir: undefined, retentionDays: 0 });
   rmSync(dirA, { recursive: true, force: true });
   rmSync(dirB, { recursive: true, force: true });
+  rmSync(dirC, { recursive: true, force: true });
+  rmSync(movedDir, { recursive: true, force: true });
 });
 
 describe("getLogger() proxy rebind", () => {
@@ -86,5 +95,25 @@ describe("getLogger() proxy rebind", () => {
     log.info("post-swap: should land in dirB if the proxy rebound");
 
     await waitForDailyLogFile(dirB);
+  });
+});
+
+describe("reopenLogFile()", () => {
+  test("after the log file is moved away, later lines go to a new file at the live path", async () => {
+    initLogger({ dir: dirC, retentionDays: 0 });
+    const log = getLogger("reopen-target");
+    log.info("before the move");
+    await waitForDailyLogFile(dirC);
+
+    // A workspace import moves the live entries aside, log files included.
+    for (const name of readdirSync(dirC)) {
+      renameSync(join(dirC, name), join(movedDir, name));
+    }
+    expect(hasDailyLogFile(dirC)).toBe(false);
+
+    reopenLogFile();
+    log.info("after the reopen: should land in dirC again");
+
+    await waitForDailyLogFile(dirC);
   });
 });

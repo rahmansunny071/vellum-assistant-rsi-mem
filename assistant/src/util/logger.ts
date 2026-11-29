@@ -216,6 +216,20 @@ function ensureCurrentDate(): void {
   }
 }
 
+/**
+ * Rebuild the root logger's file destination at the current path. Call it
+ * after the log directory's files were moved or replaced (a workspace import
+ * swaps the whole workspace, log files included), so later lines go to the
+ * live workspace instead of the moved file. A no-op when no log file is
+ * configured.
+ */
+export function reopenLogFile(): void {
+  if (!activeLogFileConfig?.dir) {
+    return;
+  }
+  rootLogger = buildRotatingLogger(activeLogFileConfig);
+}
+
 export function initLogger(config: LogFileConfig): void {
   rootLogger = buildRotatingLogger(config);
 
