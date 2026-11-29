@@ -170,6 +170,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
+    t = sub.add_parser("train", help="train a local model (mlx-lm, Apple Silicon)")
+    tsub = t.add_subparsers(dest="kind", required=True)
+    sft = tsub.add_parser("sft", help="QLoRA adapter for one memory category")
+    sft.add_argument("--category", required=True)
+    sft.add_argument("--export", required=True, help="train_export --split dev output folder")
+    sft.add_argument("--config", default=None, help="training config (default: rsi/train/sft.toml)")
+    sft.add_argument("--base", help="override the config's base model")
+    sft.add_argument("--name", help="adapter folder name under ~/.vellum-rsi/models/adapters/")
+
+    em = sub.add_parser("eval-model", help="judge base vs base+adapter on test-persona rows")
+    em.add_argument("--rows", nargs="+", required=True, help="train_export --split test files")
+    em.add_argument("--base", required=True, help="base model (as served by mlx_lm.server)")
+    em.add_argument("--adapter", help="adapter folder; omit to score the base model only")
+    em.add_argument("--name", help="results folder name under ~/.vellum-rsi/models/evals/")
+    em.add_argument("--limit", type=int, help="first N rows of each file")
+    em.add_argument("--judge-model", default="qwen3:30b-a3b")
+
     d = sub.add_parser("diagnose", help="label each wrong answer with where memory failed")
     d.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
 
@@ -205,6 +222,52 @@ def _baseline(args: argparse.Namespace) -> int:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     print(json.dumps(state, indent=1))
+    return 0
+
+
+def _train(args: argparse.Namespace) -> int:
+    from rsi import train
+
+    try:
+        cfg = train.load_sft_config(Path(args.config)) if args.config else train.load_sft_config()
+        adapter = train.train_sft(
+            args.category, Path(args.export).expanduser(), cfg, base=args.base, name=args.name
+        )
+    except train.TrainError as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    except subprocess.CalledProcessError as err:
+        print(f"rsi: mlx-lm training failed (exit {err.returncode})", file=sys.stderr)
+        return 2
+    print(f"adapter: {adapter}")
+    return 0
+
+
+def _eval_model(args: argparse.Namespace) -> int:
+    from rsi import train
+
+    rows = [Path(r).expanduser() for r in args.rows]
+    name = args.name or time.strftime("%Y%m%d-%H%M%S")
+    out = train.models_dir() / "evals" / name
+    kw = {"limit": args.limit, "judge_model": args.judge_model}
+    try:
+        missing = [str(r) for r in rows if not r.is_file()]
+        if missing:
+            raise train.TrainError(f"no such rows file: {', '.join(missing)}")
+        base = train.score_model(rows, args.base, None, out / "base", **kw)
+        result: dict = {"base": base["categories"]}
+        if args.adapter:
+            adapted = train.score_model(rows, args.base, Path(args.adapter), out / "adapter", **kw)
+            result = {"adapter": str(args.adapter), "table": train.compare_table(base, adapted)}
+    except train.TrainError as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    except subprocess.CalledProcessError as err:
+        print(f"rsi: {err.cmd[0]} failed (exit {err.returncode})", file=sys.stderr)
+        return 2
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "comparison.json").write_text(json.dumps(result, indent=1))
+    print(json.dumps(result, indent=1))
     return 0
 
 
@@ -323,6 +386,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "compare":
         return _compare(args)
+    if args.cmd == "train":
+        return _train(args)
+    if args.cmd == "eval-model":
+        return _eval_model(args)
     if args.cmd == "gepa":
         return _gepa(args)
     if args.cmd == "diagnose":

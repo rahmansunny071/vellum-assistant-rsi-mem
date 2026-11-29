@@ -11,7 +11,7 @@ is stdlib only (Python 3.11+).
 
 ```bash
 cd rsi
-uv sync                       # dev tools; rsi itself needs no packages (extras: gepa)
+uv sync                       # dev tools; rsi itself needs no packages (extras: gepa, train)
 ```
 
 The evaluator is convomem-arena's `vellum_eval`, installed separately so it can't be changed from this
@@ -151,6 +151,40 @@ invocation; a resumed run gets a fresh clock.
 
 The best candidate is only a proposal: score it with `rsi eval --candidate`, gate it with
 `rsi compare`, and confirm a PROMOTE once on `--split test` before keeping it.
+
+## Local models: `rsi train sft` and `rsi eval-model`
+
+QLoRA adapters on a small model, one per memory category, trained and scored on the Mac before
+anything touches Vellum. mlx-lm (MIT) runs on Apple Silicon only.
+
+```bash
+uv sync --extra train                                   # mlx-lm==0.32.2 on Apple Silicon
+export RSI_ARENA_PYTHON="uv run --project ../../convomem-arena python"
+A="$RSI_ARENA_PYTHON -m convomem_arena.train_export --history-size 12"
+$A --split dev  --categories changing_facts,abstention,preferences --out ~/.vellum-rsi/models/export-dev
+$A --split test --allow-test --categories changing_facts,abstention,preferences \
+   --out ~/.vellum-rsi/models/export-test
+
+uv run rsi train sft --category changing_facts --export ~/.vellum-rsi/models/export-dev
+uv run rsi eval-model --base mlx-community/Qwen3-4B-Instruct-2507-4bit \
+  --adapter ~/.vellum-rsi/models/adapters/<name> \
+  --rows ~/.vellum-rsi/models/export-test/changing_facts.jsonl [--limit 50]
+```
+
+- **Config:** `rsi/train/sft.toml` (base model, LoRA rank/scale/dropout/layers, iterations,
+  learning rate, sequence length, seed). It is written as mlx-lm's YAML config into the adapter
+  folder with a `manifest.json` (config, row counts, train time). `--base` and `--config` override.
+- **Data:** `train_export` rows of one category, split into `train.jsonl` / `valid.jsonl` by
+  persona (prompt, completion; loss on the answer only). Any row of a test persona stops training:
+  trainers read dev only, checked here with the same hash as convomem-arena's `persona_split`.
+- **Scoring:** `eval-model` serves the base model (then base plus adapter) on `mlx_lm.server`
+  (loopback) and runs convomem-arena's `score_export`: the context-mode prompt, graded by the
+  official judges on local Ollama. It refuses rows of dev personas. Results go to
+  `~/.vellum-rsi/models/evals/<name>/` (`base/`, `adapter/`, `comparison.json` with per-category
+  base, adapter, delta and n).
+- `RSI_MLX_PYTHON` sets the Python that has mlx-lm (default: this one).
+- Training loss and exact-match rewards are not results; only judged accuracy on test personas is.
+  Data, adapters and scores stay under `~/.vellum-rsi/models/`.
 
 ## `rsi compare` and the baseline
 
