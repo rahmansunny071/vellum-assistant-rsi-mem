@@ -22,8 +22,7 @@ mistaken one, when a cheap guard would prevent it; or a test that falsely passes
 filed as an `improvement` issue. Change this line to `hardening` before a first formal release.
 
 ## Real data
-Real data: with-approval. Agents may read real data on the maintainer's machine only after the
-maintainer approves one named data source on the issue or PR, for that issue or PR only.
+Real data: allowed. Agents may read real data on the maintainer's machine when a task needs it.
 
 At every level: never commit real data, and never quote values from it in issues, PRs or commits (field
 names, counts and shapes only). Tests use synthetic fixtures only. Read real data where it lives; never
