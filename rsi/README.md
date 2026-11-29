@@ -131,7 +131,8 @@ uv run rsi gepa --surface selector --instance vellum-rsi-eval --source .. \
 ```
 
 [GEPA](https://github.com/gepa-ai/gepa) (MIT, `gepa==0.1.4`, no dependencies of its own) evolves a
-read-path prompt (`selector` or `router`) on the spec's **dev** slice; it refuses the test split.
+memory prompt on the spec's **dev** slice; it refuses the test split. Read-path surfaces are
+`selector` and `router`; write-path surfaces are `consolidation` and `retrospective`.
 
 - A task is one (persona, seed); its score is judged accuracy, errors counted as wrong.
 - It starts from Vellum's bundled prompt (read from `--source` with `bun`), or `--seed-prompt`.
@@ -148,6 +149,23 @@ read-path prompt (`selector` or `router`) on the spec's **dev** slice; it refuse
 Run `rsi eval` for the baseline on the same spec first: it stores the memory snapshots GEPA's
 read-path candidates start from. Without them every evaluation rebuilds memory. `--hours` caps each
 invocation; a resumed run gets a fresh clock.
+
+**Write-path surfaces** shape the memory itself, so each new prompt rebuilds memory (Stage A) for
+every task it is scored on: hours per proposal. Keep the run small and overnight:
+
+```bash
+uv run rsi gepa --surface consolidation --article-shape v3 --max-tasks 2 --budget 12 --hours 10 \
+  --instance vellum-rsi-eval --source ..
+```
+
+- `--article-shape v3|v2` picks Vellum's bundled consolidation template: `v3` when the test
+  instance runs `memory.v3.live`, `v2` otherwise. `retrospective` has no bundled reader yet; pass
+  `--seed-prompt`.
+- `--max-tasks N` keeps the first N (persona, seed) tasks.
+- A proposal that drops a placeholder of the seed (`{{CUTOFF}}`, `{{BUFFER_ENTRIES}}`, ...) scores
+  0 without running: Vellum fills them in at run time.
+- Memory built for a write-path candidate is cached under its own signature, so a resumed run or a
+  later `rsi eval --candidate` of the same prompt reuses it.
 
 The best candidate is only a proposal: score it with `rsi eval --candidate`, gate it with
 `rsi compare`, and confirm a PROMOTE once on `--split test` before keeping it.

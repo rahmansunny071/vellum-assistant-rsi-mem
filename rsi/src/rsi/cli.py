@@ -150,8 +150,20 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--target", required=True, help="the category the candidate should improve")
     c.add_argument("--json", action="store_true", help="print the verdict as JSON")
 
-    g = sub.add_parser("gepa", help="evolve a read-path memory prompt with GEPA on the dev slice")
-    g.add_argument("--surface", default="selector", choices=["selector", "router"])
+    g = sub.add_parser("gepa", help="evolve a memory prompt with GEPA on the dev slice")
+    g.add_argument(
+        "--surface",
+        default="selector",
+        choices=["selector", "router", "consolidation", "retrospective"],
+        help="read path: selector, router; write path (Stage A per task): consolidation, "
+        "retrospective",
+    )
+    g.add_argument(
+        "--article-shape",
+        choices=["v3", "v2"],
+        help="consolidation only: v3 when the test instance runs memory.v3.live, else v2",
+    )
+    g.add_argument("--max-tasks", type=int, help="use only the first N (persona, seed) tasks")
     g.add_argument("--instance", required=True, help="a dedicated, freshly hatched test instance")
     g.add_argument("--source", required=True, help="vellum-assistant checkout for vellum_eval")
     g.add_argument("--spec", default=str(paths.repo_root() / FROZEN_DIR / "spec.toml"))
@@ -326,10 +338,12 @@ def _gepa(args: argparse.Namespace) -> int:
         args.no_snapshot_cache = False
         base = make_runner(args, None)
         tasks = [gepa_opt.Task(p, s) for p in resolve_personas(spec, base) for s in spec.seeds]
+        if args.max_tasks:
+            tasks = tasks[: args.max_tasks]
         if args.seed_prompt:
             seed_text = Path(args.seed_prompt).read_text()
         else:
-            seed_text = gepa_opt.bundled_prompt(Path(args.source), args.surface)
+            seed_text = gepa_opt.bundled_prompt(Path(args.source), args.surface, args.article_shape)
         run_id = args.run_id or new_run_id()
         workdir = paths.rsi_home() / "gepa" / run_id
         evaluate = gepa_opt.vellum_eval_fn(
