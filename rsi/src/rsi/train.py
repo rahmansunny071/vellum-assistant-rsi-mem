@@ -1,0 +1,340 @@
+"""`rsi train sft` and `rsi eval-model`: QLoRA adapters on a small local model, scored on test.
+
+Training wraps mlx-lm's LoRA trainer (`python -m mlx_lm lora`, MIT, Apple Silicon only, the `train`
+extra) with a committed config (`rsi/train/sft.toml`). Data is convomem-arena's `train_export`
+rows; every row's persona is checked against the dev/test split here too, so a test persona never
+reaches the trainer even if the export was built wrong.
+
+Scoring serves the base model, with or without the adapter, on `mlx_lm.server` (loopback) and runs
+convomem-arena's `score_export` on rows of **test** personas: the context-mode prompt, graded by the
+official judges on local Ollama. Training loss and exact-match rewards are not results.
+
+Data, adapters and scores live under `~/.vellum-rsi/models/`, never in the repo.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from rsi import paths
+
+SFT_CONFIG = Path(__file__).resolve().parents[2] / "train" / "sft.toml"
+CATEGORIES = {
+    "user_facts",
+    "assistant_facts",
+    "changing_facts",
+    "abstention",
+    "preferences",
+    "implicit_connections",
+}
+
+Run = Callable[..., object]
+
+
+class TrainError(ValueError):
+    pass
+
+
+def persona_split(persona_file: str, test_fraction: float = 0.3) -> str:
+    """The persona's split, the same stable hash as `convomem_arena.data.persona_split`.
+
+    rsi doesn't import convomem-arena (it is the frozen evaluator, installed apart), so the rule is
+    repeated here as a guard and pinned against convomem-arena's own test names in the tests.
+    """
+    digest = hashlib.sha256(persona_file.encode("utf-8")).digest()
+    return "test" if int.from_bytes(digest[:8], "big") / 2**64 < test_fraction else "dev"
+
+
+def models_dir() -> Path:
+    return paths.rsi_home() / "models"
+
+
+def mlx_command() -> list[str]:
+    """`RSI_MLX_PYTHON` (a shell-style prefix), else this interpreter, with mlx-lm installed."""
+    env = os.environ.get("RSI_MLX_PYTHON")
+    return shlex.split(env) if env else [sys.executable]
+
+
+def arena_command() -> list[str]:
+    """`RSI_ARENA_PYTHON`: a Python that has convomem-arena installed (e.g. `uv run --project ...
+    python`)."""
+    env = os.environ.get("RSI_ARENA_PYTHON")
+    if not env:
+        raise TrainError(
+            "set RSI_ARENA_PYTHON to a Python with convomem-arena, e.g. "
+            '"uv run --project ../../convomem-arena python"'
+        )
+    return shlex.split(env)
+
+
+@dataclass(frozen=True)
+class SftConfig:
+    raw: dict
+
+    @property
+    def base(self) -> str:
+        return self.raw["model"]["base"]
+
+    @property
+    def valid_fraction(self) -> float:
+        return float(self.raw["data"]["valid_fraction"])
+
+    def mlx_options(self, data: Path, adapter: Path, base: str | None = None) -> dict:
+        t, lora = self.raw["train"], self.raw["lora"]
+        return {
+            "model": base or self.base,
+            "train": True,
+            "fine_tune_type": "lora",
+            "data": str(data),
+            "adapter_path": str(adapter),
+            "num_layers": int(lora["num_layers"]),
+            "lora_parameters": {
+                "rank": int(lora["rank"]),
+                "scale": float(lora["scale"]),
+                "dropout": float(lora["dropout"]),
+            },
+            **{k: t[k] for k in sorted(t)},
+        }
+
+
+def load_sft_config(path: Path = SFT_CONFIG) -> SftConfig:
+    try:
+        raw = tomllib.loads(Path(path).read_text())
+        for section, keys in {
+            "model": ["base"],
+            "lora": ["rank", "scale", "dropout", "num_layers"],
+            "train": ["iters", "batch_size", "learning_rate", "max_seq_length", "seed"],
+            "data": ["valid_fraction"],
+        }.items():
+            for key in keys:
+                raw[section][key]
+    except FileNotFoundError:
+        raise TrainError(f"no training config at {path}") from None
+    except KeyError as err:
+        raise TrainError(f"{path} is missing {err}") from None
+    cfg = SftConfig(raw)
+    if not 0 < cfg.valid_fraction < 1:
+        raise TrainError("data.valid_fraction must be between 0 and 1")
+    return cfg
+
+
+def to_yaml(data: dict, indent: int = 0) -> str:
+    """A YAML mapping of scalars and nested mappings (all mlx-lm's config needs; no PyYAML)."""
+    lines = []
+    for key, value in data.items():
+        pad = " " * indent
+        if isinstance(value, dict):
+            lines.append(f"{pad}{key}:")
+            lines.append(to_yaml(value, indent + 2))
+        elif isinstance(value, bool):
+            lines.append(f"{pad}{key}: {'true' if value else 'false'}")
+        elif isinstance(value, int | float):
+            lines.append(f"{pad}{key}: {value!r}")
+        else:
+            lines.append(f"{pad}{key}: {json.dumps(str(value))}")
+    return "\n".join(lines)
+
+
+def read_export(path: Path, category: str) -> list[dict]:
+    if not path.is_file():
+        raise TrainError(f"no export at {path}: run convomem_arena.train_export --split dev first")
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    if not rows:
+        raise TrainError(f"{path} has no rows")
+    wrong = {r.get("category") for r in rows} - {category}
+    if wrong:
+        raise TrainError(f"{path} has rows of other categories: {sorted(map(str, wrong))}")
+    return rows
+
+
+def prepare_sft_data(rows: list[dict], out: Path, valid_fraction: float) -> dict[str, int]:
+    """Write mlx-lm `train.jsonl` / `valid.jsonl` (prompt, completion), split by persona.
+
+    Refuses any row of a test persona: trainers read dev only.
+    """
+    held_out = sorted({r["persona"] for r in rows if persona_split(r["persona"]) == "test"})
+    if held_out:
+        raise TrainError(f"export has {len(held_out)} test persona(s); trainers read dev only")
+    personas = sorted({r["persona"] for r in rows})
+    if len(personas) < 2:
+        raise TrainError("need rows from at least two personas to hold one out for validation")
+
+    def bucket(p: str) -> float:
+        return int.from_bytes(hashlib.sha256(f"valid:{p}".encode()).digest()[:8], "big") / 2**64
+
+    valid = {p for p in personas if bucket(p) < valid_fraction} or {personas[-1]}
+    if valid == set(personas):
+        valid = {personas[-1]}
+    out.mkdir(parents=True, exist_ok=True)
+    counts = {"train": 0, "valid": 0}
+    files = {name: (out / f"{name}.jsonl").open("w", encoding="utf-8") for name in counts}
+    try:
+        for r in rows:
+            name = "valid" if r["persona"] in valid else "train"
+            files[name].write(
+                json.dumps({"prompt": r["prompt"], "completion": r["answer"]}, ensure_ascii=False)
+                + "\n"
+            )
+            counts[name] += 1
+    finally:
+        for f in files.values():
+            f.close()
+    counts["personas_train"] = len(personas) - len(valid)
+    counts["personas_valid"] = len(valid)
+    return counts
+
+
+def train_sft(
+    category: str,
+    export_dir: Path,
+    cfg: SftConfig,
+    *,
+    base: str | None = None,
+    name: str | None = None,
+    run: Run = subprocess.run,
+    home: Path | None = None,
+) -> Path:
+    """Train one adapter; return its folder (with `manifest.json`)."""
+    if category not in CATEGORIES:
+        raise TrainError(f"unknown category {category!r}")
+    root = home or models_dir()
+    name = name or f"sft-{category}-{time.strftime('%Y%m%d-%H%M%S')}"
+    adapter = root / "adapters" / name
+    if adapter.exists():
+        raise TrainError(f"{adapter} exists; pick another --name")
+    rows = read_export(export_dir / f"{category}.jsonl", category)
+    data = root / "data" / name
+    counts = prepare_sft_data(rows, data, cfg.valid_fraction)
+    adapter.mkdir(parents=True)
+    options = cfg.mlx_options(data, adapter, base)
+    config_file = adapter / "rsi_lora_config.yaml"
+    config_file.write_text(to_yaml(options) + "\n")
+    manifest = {
+        "kind": "sft",
+        "category": category,
+        "base": options["model"],
+        "config": cfg.raw,
+        "data": counts,
+        "export": str(export_dir),
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    started = time.time()
+    run([*mlx_command(), "-m", "mlx_lm", "lora", "-c", str(config_file)], check=True)
+    manifest["train_seconds"] = round(time.time() - started)
+    (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    return adapter
+
+
+# --------------------------------------------------------------------------- scoring
+
+
+def wait_for_server(url: str, timeout_s: float = 600, opener=urllib.request.urlopen) -> None:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            with opener(url.rstrip("/") + "/models", timeout=10):
+                return
+        except OSError:
+            time.sleep(3)
+    raise TrainError(f"model server at {url} did not come up in {timeout_s:.0f}s")
+
+
+def check_test_rows(paths_: list[Path]) -> None:
+    """Scoring is on held-out personas: refuse rows of dev personas (they may be training data)."""
+    for path in paths_:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip() and persona_split(json.loads(line)["persona"]) != "test":
+                raise TrainError(
+                    f"{path} has dev-persona rows; score on an export built with --split test"
+                )
+
+
+@dataclass
+class ModelServer:
+    """`mlx_lm.server` for one model (and adapter), on a loopback port."""
+
+    base: str
+    adapter: Path | None = None
+    port: int = 8091
+    popen: Callable[..., subprocess.Popen] = subprocess.Popen
+    wait: Callable[[str], None] = wait_for_server
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/v1"
+
+    def __enter__(self) -> ModelServer:
+        argv = [*mlx_command(), "-m", "mlx_lm", "server", "--model", self.base]
+        argv += ["--host", "127.0.0.1", "--port", str(self.port)]
+        if self.adapter:
+            argv += ["--adapter-path", str(self.adapter)]
+        self.proc = self.popen(argv)
+        try:
+            self.wait(self.url)
+        except Exception:
+            self.proc.terminate()
+            raise
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+# mlx_lm.server attaches --adapter-path only to requests naming this model, so every scoring
+# request names it (a request naming the base repo id reloads the base without the adapter).
+SERVED_MODEL = "default_model"
+
+
+def score_model(
+    rows: list[Path],
+    base: str,
+    adapter: Path | None,
+    out: Path,
+    *,
+    limit: int | None = None,
+    judge_model: str = "qwen3:30b-a3b",
+    server: Callable[..., ModelServer] = ModelServer,
+    run: Run = subprocess.run,
+) -> dict:
+    """Serve the model, run convomem-arena's score_export on `rows`; return its summary."""
+    check_test_rows(rows)
+    with server(base=base, adapter=adapter) as srv:
+        argv = [*arena_command(), "-m", "convomem_arena.score_export", "--rows"]
+        argv += [str(r) for r in rows]
+        argv += ["--model-url", srv.url, "--model", SERVED_MODEL, "--judge-model", judge_model]
+        argv += ["--out", str(out)]
+        if limit:
+            argv += ["--limit", str(limit)]
+        run(argv, check=True)
+    return json.loads((out / "summary.json").read_text())
+
+
+def compare_table(base: dict, adapted: dict) -> dict[str, dict]:
+    """Per category: base and adapter accuracy, delta and n (aggregates only)."""
+    table = {}
+    for cat in sorted(set(base["categories"]) | set(adapted["categories"])):
+        b = base["categories"].get(cat, {}).get("accuracy")
+        a = adapted["categories"].get(cat, {}).get("accuracy")
+        table[cat] = {
+            "n": base["categories"].get(cat, {}).get("n", 0),
+            "base": b,
+            "adapter": a,
+            "delta": None if a is None or b is None else round(a - b, 4),
+        }
+    return table

@@ -386,6 +386,11 @@ Three ways to beat the score, cheapest first, all scored by the same evaluator a
    needs NVIDIA GPUs, so it is out. A winning adapter is served with `mlx_lm.server` and reached
    through the existing `openai-compatible` provider for one call site.
 
+   `rsi train sft` and `rsi eval-model` (#14, `rsi/README.md`) train one QLoRA adapter per category
+   with mlx-lm from `rsi/train/sft.toml` and score base against base plus adapter on test-persona
+   rows with the official judges (convomem-arena's `score_export`). Results table: pending the first
+   run on the Mac.
+
 The Python side (eval runner, optimizers, trainers) lives in a new `rsi/` uv subproject, so ML
 dependencies never enter the Bun workspace. The evaluator stays in convomem-arena, pinned by version,
 which keeps it frozen from this repo's point of view.
