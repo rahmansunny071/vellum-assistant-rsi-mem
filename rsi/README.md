@@ -73,6 +73,27 @@ PROMOTE, 1 for REJECT and 2 when the records can't be compared. The rules (spec 
 `rsi baseline set` takes dev records only, from the same spec as the current baseline; a spec change
 starts a new history (move `baseline.json` aside).
 
+## `rsi diagnose`
+
+```bash
+uv run rsi diagnose <run-id>      # or a run folder
+```
+
+Labels every wrong answer in a run with where memory failed, from what `vellum_eval` measured per
+question by string matching (no LLM):
+
+| Label | Meaning |
+|---|---|
+| `write_miss` | Fact categories: the answer is in no concept page after memory was built |
+| `retrieval_miss` | It is in a page but not in the injected memory |
+| `answer_miss` | It was injected (or, for other categories, memory was injected) and the reply is still wrong |
+| `over_injection` | An abstention question was answered wrongly while memory was injected |
+| `no_memory` | A non-fact question was answered wrongly with nothing injected |
+| `error` | No verdict (ask or judge error) |
+
+It writes `failures.jsonl` (persona, seed, question id, category, label) into the run folder and adds
+per-category label counts to `record.json` under `failures`. Text stays in the run folders.
+
 ## The frozen spec: `eval/spec.toml`
 
 | Section | Keys |
@@ -99,6 +120,7 @@ and ignores comments and formatting. Two records are comparable only when their 
 | `per_seed` | Accuracy per category for each seed (the noise band for `rsi compare`) |
 | `items` | One row per question: `persona`, `seed`, `question_id`, `category`, `right`, and the booleans `answer_in_memory`, `answer_in_injection`, `error` when present |
 | `wall_seconds` | Wall time of the whole eval |
+| `failures` | Added by `rsi diagnose`: per category, the count of each failure label |
 
 Questions with no verdict (an ask or judge error) count as wrong, so a candidate can't gain by timing
 out. A record holds ids and booleans only, never question text, answers or memory content; those stay

@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from rsi import baseline, gitstate, mlflow, paths
+from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
 from rsi.record import RecordError, build_record, load_record, read_run, write_record
 from rsi.runner import Runner, VellumEvalRunner
@@ -79,7 +80,7 @@ def evaluate(
     runs = []
     for persona in personas:
         for seed in seeds:
-            out = run_root / "vellum-eval" / f"{_safe(persona)}-s{seed}"
+            out = run_root / "vellum-eval" / f"{paths.safe_name(persona)}-s{seed}"
             run_dir = runner.run(spec, persona, seed, out)
             runs.append({"persona": persona, "seed": seed, **read_run(run_dir, spec)})
     record = build_record(
@@ -93,10 +94,6 @@ def evaluate(
         candidate_meta=candidate_meta,
     )
     return write_record(record, run_root / "record.json")
-
-
-def _safe(name: str) -> str:
-    return "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
 
 
 def format_record(record: dict) -> str:
@@ -140,6 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--candidate", required=True, help="record.json of the candidate")
     c.add_argument("--target", required=True, help="the category the candidate should improve")
     c.add_argument("--json", action="store_true", help="print the verdict as JSON")
+
+    d = sub.add_parser("diagnose", help="label each wrong answer with where memory failed")
+    d.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
 
     b = sub.add_parser("baseline", help="show, set or roll back the current baseline")
     bsub = b.add_subparsers(dest="action", required=True)
@@ -214,6 +214,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "compare":
         return _compare(args)
+    if args.cmd == "diagnose":
+        run_root = Path(args.run)
+        if not (run_root / "record.json").exists():
+            run_root = paths.runs_dir() / args.run
+        if not (run_root / "record.json").exists():
+            print(f"rsi: no record.json for {args.run}", file=sys.stderr)
+            return 2
+        print(format_failures(diagnose(run_root)))
+        print(f"labels: {run_root / 'failures.jsonl'}")
+        return 0
     if args.cmd == "baseline":
         return _baseline(args)
     return 1
