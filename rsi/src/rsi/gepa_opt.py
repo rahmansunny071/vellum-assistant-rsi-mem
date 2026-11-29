@@ -224,7 +224,7 @@ class SurfaceAdapter:
         outputs, scores, trajectories = [], [], []
         dropped = missing_placeholders(self.seed_text, candidate[self.surface])
         if dropped:
-            # Vellum fills these at run time (the cutoff, core pages): a prompt without them is not run.
+            # Vellum fills these at run time (cutoff, core pages): a prompt without them is not run.
             note = f"Invalid prompt: it must keep the placeholders {', '.join(dropped)} verbatim."
             for task in batch:
                 outputs.append({"candidate": folder.name, "task": task.key})

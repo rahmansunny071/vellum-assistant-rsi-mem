@@ -288,6 +288,14 @@ the record; write and retrieval misses are the memory failures to tune.
    sizes (`hotSetK`, `freshSetK`, `needleK`, `denseK`, `spanQueryK`, edge caps), and
    `selectorEnabled`. Write-path parameters (`sweep_enabled`, consolidation caps) need
    Stage A per trial, so search those on a small subset.
+
+   `rsi optimize --surface retrieval-config` (#12) searches the v3 read-path keys (lane sizes,
+   edge caps, `selectorEnabled`) inside documented bounds, with GEPA's `optimize_anything` or a
+   seeded random search as the baseline. The substrate keys (`dense_weight`, `sparse_weight`,
+   `bm25_k1`, `bm25_b`, `ann_candidate_limit`) are not in it yet: rsi classes `memory.substrate.*`
+   as write path, so they go with #13's Stage A search. The v3 values only apply once a memory has
+   10 concept pages.
+
 2. **Prompts**, by reflective prompt optimization (the GEPA / "optimize-anything" style:
    an LLM reads failing traces and judge feedback, proposes a revised text, and the
    harness scores it):
