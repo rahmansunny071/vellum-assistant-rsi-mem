@@ -179,6 +179,15 @@ def build_parser() -> argparse.ArgumentParser:
     sft.add_argument("--base", help="override the config's base model")
     sft.add_argument("--name", help="adapter folder name under ~/.vellum-rsi/models/adapters/")
 
+    gr = tsub.add_parser("grpo", help="GRPO adapter on fact categories, exact_match reward")
+    gr.add_argument(
+        "--categories", default="changing_facts,user_facts", help="comma list of fact categories"
+    )
+    gr.add_argument("--export", required=True, help="train_export --split dev output folder")
+    gr.add_argument("--config", default=None, help="training config (default: rsi/train/grpo.toml)")
+    gr.add_argument("--base", help="override the config's base model")
+    gr.add_argument("--name", help="adapter folder name under ~/.vellum-rsi/models/adapters/")
+
     em = sub.add_parser("eval-model", help="judge base vs base+adapter on test-persona rows")
     em.add_argument("--rows", nargs="+", required=True, help="train_export --split test files")
     em.add_argument("--base", required=True, help="base model (as served by mlx_lm.server)")
@@ -228,16 +237,32 @@ def _baseline(args: argparse.Namespace) -> int:
 def _train(args: argparse.Namespace) -> int:
     from rsi import train
 
+    export = Path(args.export).expanduser()
     try:
-        cfg = train.load_sft_config(Path(args.config)) if args.config else train.load_sft_config()
-        adapter = train.train_sft(
-            args.category, Path(args.export).expanduser(), cfg, base=args.base, name=args.name
-        )
+        if args.kind == "grpo":
+            cfg = train.load_grpo_config(Path(args.config)) if args.config else None
+            categories = [c.strip() for c in args.categories.split(",") if c.strip()]
+            adapter = train.train_grpo(
+                categories,
+                export,
+                cfg or train.load_grpo_config(),
+                base=args.base,
+                name=args.name,
+            )
+        else:
+            sft = train.load_sft_config(Path(args.config)) if args.config else None
+            adapter = train.train_sft(
+                args.category,
+                export,
+                sft or train.load_sft_config(),
+                base=args.base,
+                name=args.name,
+            )
     except train.TrainError as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     except subprocess.CalledProcessError as err:
-        print(f"rsi: mlx-lm training failed (exit {err.returncode})", file=sys.stderr)
+        print(f"rsi: {args.kind} training failed (exit {err.returncode})", file=sys.stderr)
         return 2
     print(f"adapter: {adapter}")
     return 0

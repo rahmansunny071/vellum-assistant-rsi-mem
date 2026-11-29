@@ -29,7 +29,12 @@ from pathlib import Path
 
 from rsi import paths
 
-SFT_CONFIG = Path(__file__).resolve().parents[2] / "train" / "sft.toml"
+TRAIN_DIR = Path(__file__).resolve().parents[2] / "train"
+SFT_CONFIG = TRAIN_DIR / "sft.toml"
+GRPO_CONFIG = TRAIN_DIR / "grpo.toml"
+GRPO_REWARDS = TRAIN_DIR / "grpo_rewards.py"
+# exact_match scores these only, so GRPO trains on these only.
+FACT_CATEGORIES = ("user_facts", "assistant_facts", "changing_facts")
 CATEGORIES = {
     "user_facts",
     "assistant_facts",
@@ -158,8 +163,10 @@ def read_export(path: Path, category: str) -> list[dict]:
     return rows
 
 
-def prepare_sft_data(rows: list[dict], out: Path, valid_fraction: float) -> dict[str, int]:
-    """Write mlx-lm `train.jsonl` / `valid.jsonl` (prompt, completion), split by persona.
+def prepare_data(
+    rows: list[dict], out: Path, valid_fraction: float, to_row: Callable[[dict], dict]
+) -> dict[str, int]:
+    """Write `train.jsonl` / `valid.jsonl` (`to_row` of each row), split by persona.
 
     Refuses any row of a test persona: trainers read dev only.
     """
@@ -182,10 +189,7 @@ def prepare_sft_data(rows: list[dict], out: Path, valid_fraction: float) -> dict
     try:
         for r in rows:
             name = "valid" if r["persona"] in valid else "train"
-            files[name].write(
-                json.dumps({"prompt": r["prompt"], "completion": r["answer"]}, ensure_ascii=False)
-                + "\n"
-            )
+            files[name].write(json.dumps(to_row(r), ensure_ascii=False) + "\n")
             counts[name] += 1
     finally:
         for f in files.values():
@@ -193,6 +197,13 @@ def prepare_sft_data(rows: list[dict], out: Path, valid_fraction: float) -> dict
     counts["personas_train"] = len(personas) - len(valid)
     counts["personas_valid"] = len(valid)
     return counts
+
+
+def prepare_sft_data(rows: list[dict], out: Path, valid_fraction: float) -> dict[str, int]:
+    """mlx-lm (prompt, completion) rows, split by persona; test personas are refused."""
+    return prepare_data(
+        rows, out, valid_fraction, lambda r: {"prompt": r["prompt"], "completion": r["answer"]}
+    )
 
 
 def train_sft(
@@ -232,6 +243,132 @@ def train_sft(
     (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
     started = time.time()
     run([*mlx_command(), "-m", "mlx_lm", "lora", "-c", str(config_file)], check=True)
+    manifest["train_seconds"] = round(time.time() - started)
+    (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    return adapter
+
+
+# --------------------------------------------------------------------------- GRPO
+
+
+@dataclass(frozen=True)
+class GrpoConfig:
+    raw: dict
+
+    @property
+    def base(self) -> str:
+        return self.raw["model"]["base"]
+
+    @property
+    def valid_fraction(self) -> float:
+        return float(self.raw["data"]["valid_fraction"])
+
+    @property
+    def system(self) -> str:
+        return str(self.raw["data"]["system"])
+
+    def mlx_options(self, data: Path, adapter: Path, base: str | None = None) -> dict:
+        """The `mlx_lm_lora.train -c` config: GRPO with the `convomem_exact` reward."""
+        t, lora = self.raw["train"], self.raw["lora"]
+        return {
+            "model": base or self.base,
+            "train": True,
+            "train_mode": "grpo",
+            "train_type": "lora",
+            "data": str(data),
+            "adapter_path": str(adapter),
+            "num_layers": int(lora["num_layers"]),
+            "lora_parameters": {
+                "rank": int(lora["rank"]),
+                "scale": float(lora["scale"]),
+                "dropout": float(lora["dropout"]),
+            },
+            "reward_functions_file": str(GRPO_REWARDS),
+            "reward_functions": "convomem_exact",
+            **{k: t[k] for k in sorted(t)},
+        }
+
+
+def load_grpo_config(path: Path = GRPO_CONFIG) -> GrpoConfig:
+    try:
+        raw = tomllib.loads(Path(path).read_text())
+        for section, keys in {
+            "model": ["base"],
+            "lora": ["rank", "scale", "dropout", "num_layers"],
+            "train": ["iters", "group_size", "max_completion_length", "learning_rate", "seed"],
+            "data": ["valid_fraction", "system"],
+        }.items():
+            for key in keys:
+                raw[section][key]
+    except FileNotFoundError:
+        raise TrainError(f"no training config at {path}") from None
+    except KeyError as err:
+        raise TrainError(f"{path} is missing {err}") from None
+    cfg = GrpoConfig(raw)
+    if not 0 < cfg.valid_fraction < 1:
+        raise TrainError("data.valid_fraction must be between 0 and 1")
+    return cfg
+
+
+def grpo_row(row: dict, system: str) -> dict:
+    """mlx-lm-lora GRPODataset row; `type` carries what the reward needs, as JSON."""
+    meta = {
+        "category": row["category"],
+        "question": row["question"],
+        "evidence_messages": row.get("evidence_messages", []),
+    }
+    return {
+        "prompt": row["prompt"],
+        "answer": row["answer"],
+        "system": system,
+        "type": json.dumps(meta, ensure_ascii=False),
+    }
+
+
+def train_grpo(
+    categories: list[str],
+    export_dir: Path,
+    cfg: GrpoConfig,
+    *,
+    base: str | None = None,
+    name: str | None = None,
+    run: Run = subprocess.run,
+    home: Path | None = None,
+) -> Path:
+    """Train one GRPO adapter on fact categories (exact_match reward); return its folder."""
+    if not categories:
+        raise TrainError("pass at least one category")
+    other = [c for c in categories if c not in FACT_CATEGORIES]
+    if other:
+        raise TrainError(
+            f"GRPO's exact_match reward scores {', '.join(FACT_CATEGORIES)} only, not "
+            f"{', '.join(other)}"
+        )
+    root = home or models_dir()
+    name = name or f"grpo-{'-'.join(categories)}-{time.strftime('%Y%m%d-%H%M%S')}"
+    adapter = root / "adapters" / name
+    if adapter.exists():
+        raise TrainError(f"{adapter} exists; pick another --name")
+    rows = [r for c in categories for r in read_export(export_dir / f"{c}.jsonl", c)]
+    data = root / "data" / name
+    counts = prepare_data(rows, data, cfg.valid_fraction, lambda r: grpo_row(r, cfg.system))
+    adapter.mkdir(parents=True)
+    options = cfg.mlx_options(data, adapter, base)
+    config_file = adapter / "rsi_grpo_config.yaml"
+    config_file.write_text(to_yaml(options) + "\n")
+    manifest = {
+        "kind": "grpo",
+        "categories": categories,
+        "reward": "convomem_exact",
+        "base": options["model"],
+        "config": cfg.raw,
+        "data": counts,
+        "export": str(export_dir),
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    started = time.time()
+    run([*mlx_command(), "-m", "mlx_lm_lora.train", "-c", str(config_file)], check=True)
     manifest["train_seconds"] = round(time.time() - started)
     (adapter / "manifest.json").write_text(json.dumps(manifest, indent=1))
     return adapter
