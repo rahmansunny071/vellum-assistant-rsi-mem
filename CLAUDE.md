@@ -85,8 +85,14 @@ Always, from `assistant/`:
    `buffer-file.test.ts` and `consolidation-job.test.ts` check permission errors and fail as root.
 
 When the PR changes another workspace package, also run that package's
-`.github/workflows/pr-<package>.yaml` steps locally. When a Python subproject exists (`rsi/`), its own
-`ruff format --check`, `ruff check` and `pytest -q` (offline) are added here by the issue that creates it.
+`.github/workflows/pr-<package>.yaml` steps locally.
+
+When the PR changes `rsi/` (the Python subproject), from `rsi/`:
+1. `uv sync --locked`
+2. `uvx ruff@0.17.4 format --check .`
+3. `uvx ruff@0.17.4 check .`
+4. `uv run --no-sync pytest -q` (offline: no model, no Vellum instance, no network; trainers and
+   `vellum_eval` are faked)
 
 Never "fix" a failure by changing lint rules, skipping tests or turning a test into `test.todo` to get
 green (except the documented `test.todo` pattern for unfixed bugs in `AGENTS.md`).
