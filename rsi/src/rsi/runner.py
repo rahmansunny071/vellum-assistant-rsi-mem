@@ -69,6 +69,7 @@ class VellumEvalRunner:
             write_signature=self.write_signature,
             source_rev=rev,
             bundle_sha=file_sha256(self.clean_bundle),
+            dataset=str(self.local_root.resolve()) if self.local_root else "hub",
         )
 
     def _base(self) -> list[str]:

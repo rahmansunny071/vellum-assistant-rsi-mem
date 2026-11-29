@@ -45,9 +45,12 @@ def test_key_changes_with_what_shapes_memory():
     assert key(write_signature={"config": {"memory.substrate.k": 1}}) != k
     assert key(source_rev="c" * 40) != k
     assert key(bundle_sha="d" * 64) != k
+    assert key(dataset="/data/convomem") != k
     spec = load_spec(SPEC)
     other = spec.__class__(**{**spec.to_dict(), "history_size": 99})
     assert key(spec=other) != k
+    bumped = spec.__class__(**{**spec.to_dict(), "convomem_arena_version": "0.2.0"})
+    assert key(spec=bumped) != k
 
 
 def test_key_ignores_judge_and_split():

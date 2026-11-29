@@ -72,7 +72,8 @@ read-path candidate sees the same memory as the baseline, so `rsi eval` keeps th
 - the candidate's write-path signature (write-path prompt hashes and keys; empty for the baseline
   and read-path candidates, so they share snapshots);
 - the vellum-assistant commit of `--source`;
-- the SHA-256 of the clean bundle.
+- the SHA-256 of the clean bundle;
+- the convomem-arena version and the dataset (the Hub or the `--local-root` path).
 
 The judge and the split are not in the key: they don't change memory. A snapshot keeps the config and files that were active when
 it was built, so only runs without read-path changes (the baseline, pure write-path candidates)

@@ -10,7 +10,8 @@ built memory:
 - the candidate's write-path signature (write-path prompt hashes and keys; empty for read-path
   candidates and the baseline);
 - the vellum-assistant commit used to run the instance;
-- the SHA-256 of the clean bundle the build starts from.
+- the SHA-256 of the clean bundle the build starts from;
+- the convomem-arena version (its build logic) and the dataset (the Hub or a `--local-root` path).
 
 Snapshots live under `~/.vellum-rsi/cache/snapshots/<key>/`. `vellum_eval` writes them to
 `<out>/snapshots/`; the runner seeds that folder from the cache before a run and stores new ones
@@ -61,8 +62,11 @@ def cache_key(
     write_signature: dict,
     source_rev: str,
     bundle_sha: str,
+    dataset: str = "hub",
 ) -> str:
     blob = {
+        "evaluator": spec.convomem_arena_version,
+        "dataset": dataset,
         "persona": persona,
         "seed": seed,
         "categories": sorted(spec.categories),
