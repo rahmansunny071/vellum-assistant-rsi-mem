@@ -312,6 +312,7 @@ consolidation prompt, the write-path lever for `changing_facts`. Every proposal 
 (Stage A) per task, so it runs on a small dev subset overnight. A proposal that drops one of the
 template's placeholders (`{{CUTOFF}}`, `{{BUFFER_ENTRIES}}`, ...) scores 0 without running. The
 retrospective prompt works the same way from `--seed-prompt`.
+
 3. **Harness-level changes**, proposed as code: topic-aware page tagging, a topic lane,
    changes to how sections are split, new lanes, or different scoring. Claude Code (the same
    Opus 5.5 that runs Vellum) proposes a patch in a git worktree, runs the unit tests and the
