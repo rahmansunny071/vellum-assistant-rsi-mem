@@ -28,10 +28,15 @@ def is_loopback(url: str) -> bool:
     return host in {"127.0.0.1", "localhost", "::1"}
 
 
-def log_record(
-    record: dict, base_url: str, experiment: str = "vellum-rsi-eval", post: Post = _post
+def log_run(
+    base_url: str,
+    experiment: str,
+    run_name: str,
+    params: dict[str, object],
+    metrics: dict[str, float | None],
+    post: Post = _post,
 ) -> str | None:
-    """Create one MLflow run for `record` (params, per-category metrics); return its id."""
+    """Create one finished MLflow run with `params` and `metrics`; its id, or None on failure."""
     if not is_loopback(base_url):
         raise ValueError(f"MLflow URL must be loopback, got {base_url}")
     api = base_url.rstrip("/") + "/api/2.0/mlflow"
@@ -45,19 +50,9 @@ def log_record(
         now = int(time.time() * 1000)
         run = post(
             f"{api}/runs/create",
-            {"experiment_id": exp_id, "start_time": now, "run_name": record["run_id"]},
+            {"experiment_id": exp_id, "start_time": now, "run_name": run_name},
         )
         run_id = run["run"]["info"]["run_id"]
-        params = {
-            "candidate": record["candidate"],
-            "parent": record.get("parent") or "",
-            "spec_hash": record["spec_hash"],
-            "split": record["split"],
-            "git_sha": record["git_sha"],
-        }
-        metrics = {"overall_accuracy": record["overall"]["accuracy"]}
-        for cat, row in record["categories"].items():
-            metrics[f"{cat}_accuracy"] = row["accuracy"]
         post(
             f"{api}/runs/log-batch",
             {
@@ -75,3 +70,20 @@ def log_record(
     except Exception as err:  # noqa: BLE001 - logging is best effort
         print(f"warning: MLflow logging failed: {err}")
         return None
+
+
+def log_record(
+    record: dict, base_url: str, experiment: str = "vellum-rsi-eval", post: Post = _post
+) -> str | None:
+    """Create one MLflow run for `record` (params, per-category metrics); return its id."""
+    params = {
+        "candidate": record["candidate"],
+        "parent": record.get("parent") or "",
+        "spec_hash": record["spec_hash"],
+        "split": record["split"],
+        "git_sha": record["git_sha"],
+    }
+    metrics = {"overall_accuracy": record.get("overall", {}).get("accuracy")}
+    for cat, row in record.get("categories", {}).items():
+        metrics[f"{cat}_accuracy"] = row["accuracy"]
+    return log_run(base_url, experiment, record["run_id"], params, metrics, post)

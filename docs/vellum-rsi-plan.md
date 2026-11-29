@@ -301,6 +301,11 @@ Candidates (#9, `rsi/README.md` "Candidates") carry both kinds: a folder with `c
 prompt files for the selector, router, consolidation or retrospective surface, and `memory.*` config
 keys. `rsi eval --candidate` hands them to `vellum_eval` as an overlay applied after every restore of
 the clean bundle (convomem-arena#49), so scoring a candidate needs no manual setup or undo.
+
+`rsi gepa --surface selector` (#10) runs GEPA on the dev slice with that evaluator: each proposed
+selector prompt is a candidate folder, scored per (persona, seed) with failure labels as GEPA's
+feedback, reflected on by a local model, and resumable. The first real run's aggregates go here
+once it has run on the Mac.
 3. **Harness-level changes**, proposed as code: topic-aware page tagging, a topic lane,
    changes to how sections are split, new lanes, or different scoring. Claude Code (the same
    Opus 5.5 that runs Vellum) proposes a patch in a git worktree, runs the unit tests and the
