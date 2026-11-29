@@ -170,6 +170,34 @@ uv run rsi gepa --surface consolidation --article-shape v3 --max-tasks 2 --budge
 The best candidate is only a proposal: score it with `rsi eval --candidate`, gate it with
 `rsi compare`, and confirm a PROMOTE once on `--split test` before keeping it.
 
+## `rsi optimize`: search the retrieval config
+
+```bash
+uv sync --extra gepa
+uv run rsi optimize --surface retrieval-config --method gepa --instance vellum-rsi-eval \
+  --source .. --budget 60 --hours 8 [--max-tasks N] [--run-id <id>] [--seed 0]
+uv run rsi optimize --method random ...      # the comparison baseline, same budget
+```
+
+- **The artifact** is a JSON object of memory-v3 read-path keys: `hotSet.k`, `freshSet.k`,
+  `needleK`, `denseK`, `replyQueryK`, `spanQueryK`, `selectorEnabled`, `edge.seedCount`,
+  `edge.perSeed`, `edge.cap` and `learnedEdges.cap`. Their bounds are in `SPACE`
+  (`rsi/src/rsi/retrieval_opt.py`): inside the config schema and around its defaults. The search
+  starts from Vellum's defaults.
+- A proposal with an unknown key, a wrong type or an out-of-bounds value scores 0 and never runs.
+- Each config becomes a candidate folder with a `[config]` table under
+  `~/.vellum-rsi/optimize/<run-id>/candidates/`, scored like `rsi eval --candidate`. All keys are
+  read path, so candidates reuse the baseline's memory snapshots (Stage B only).
+- `--method gepa` uses GEPA's `optimize_anything` with the local reflection model and the same
+  failure feedback as `rsi gepa`, one evaluation at a time (one test instance). `--method random`
+  samples uniformly inside the bounds after scoring the defaults. Both cache scores in
+  `evals.jsonl` and resume with `--run-id`.
+- Vellum applies the configured v3 values only on an instance with `memory.v3.live` on and once
+  its memory holds 10 concept pages; below that it uses a fixed new-user profile, and every
+  candidate scores the same.
+- `summary.json` lists candidate ids with dev scores, the seed's and the best. As with `rsi gepa`,
+  the best is a proposal for `rsi eval`, `rsi compare` and a test-split confirmation.
+
 ## Local models: `rsi train sft` and `rsi eval-model`
 
 QLoRA adapters on a small model, one per memory category, trained and scored on the Mac before
