@@ -340,7 +340,7 @@ scores, artifacts = prompt text or diff).
 | M1 | ACP provider, one-shot call sites | **Done 2026-11-16** (branch `vellum-rsi-m1-acp-provider`): the selector, titles and summaries run on the `claude-code` provider; see "M1 results" |
 | M2 | MLflow tracing + feedback | **Done 2026-11-16** (branch `vellum-rsi-m2-mlflow`): turn traces with retrieve/model/tool spans, CLI thumbs-down as an assessment, and a consolidation job as its own trace; the UI thumbs is still to do. See "M2 results" |
 | M3 | Personal dataset v0 | `vf-validate personalmem-arena` passes on the local dataset (see personalmem-arena plan) |
-| M4 | Stage A/B harness | Baseline scores per topic × category with snapshot caching. **In progress:** `rsi eval` and the score record are in (`rsi/README.md`, #5); compare and the baseline (#6) and the snapshot cache (#7) are next |
+| M4 | Stage A/B harness | Baseline scores per topic × category with snapshot caching. **In progress:** `rsi eval` and the score record are in (`rsi/README.md`, #5); `rsi compare`, the promotion gate and the baseline pointer are in (#6); the first recorded baseline (a run on the Mac) and the snapshot cache (#7) are next |
 | M5 | ACP provider, memory agents + main agent | Consolidation and chat run on Opus 5.5 high via ACP |
 | M6 | Loop v1: config + prompt tuning | One promoted candidate with a dev gain and no test regression, logged in MLflow |
 | M7 | Loop v2: harness-level proposals | Claude Code opens a memory-code PR that passes the gate |
