@@ -11,7 +11,7 @@ is stdlib only (Python 3.11+).
 
 ```bash
 cd rsi
-uv sync                       # dev tools only; rsi itself needs no packages
+uv sync                       # dev tools; rsi itself needs no packages (extras: gepa)
 ```
 
 The evaluator is convomem-arena's `vellum_eval`, installed separately so it can't be changed from this
@@ -120,6 +120,33 @@ never starts from the baseline's memory.
 The record keeps the candidate's id and parent, and in `candidate_meta` its surfaces, config, the
 write-path flag and a SHA-256 of each prompt file, never the prompt text. `rsi compare` works on it
 unchanged.
+
+## `rsi gepa`: evolve a memory prompt
+
+```bash
+uv sync --extra gepa
+uv run rsi gepa --surface selector --instance vellum-rsi-eval --source .. \
+  --budget 60 --hours 8 [--minibatch 2] [--seed-prompt FILE] [--run-id <id>] \
+  [--reflection-model qwen3:30b-a3b] [--mlflow-url http://127.0.0.1:5055]
+```
+
+[GEPA](https://github.com/gepa-ai/gepa) (MIT, `gepa==0.1.4`, no dependencies of its own) evolves a
+read-path prompt (`selector` or `router`) on the spec's **dev** slice; it refuses the test split.
+
+- A task is one (persona, seed); its score is judged accuracy, errors counted as wrong.
+- It starts from Vellum's bundled prompt (read from `--source` with `bun`), or `--seed-prompt`.
+- Every proposed text becomes a candidate folder under `~/.vellum-rsi/gepa/<run-id>/candidates/`,
+  scored with the same overlay as `rsi eval --candidate`. Read-path candidates reuse the baseline's
+  memory snapshots, so each task costs only Stage B.
+- GEPA's feedback is the wrong answers with their failure labels, questions, gold answers and
+  replies. It goes only to the reflection model, which must be local (a loopback URL; Ollama by
+  default).
+- `--budget` caps task evaluations and `--hours` wall time. Scores are cached per (prompt, task) in
+  `evals.jsonl` and GEPA keeps its state in the run folder, so `--run-id <id>` resumes a stopped run.
+- `summary.json` lists candidate ids with their dev scores, the seed's and the best; no prompt text.
+
+The best candidate is only a proposal: score it with `rsi eval --candidate`, gate it with
+`rsi compare`, and confirm a PROMOTE once on `--split test` before keeping it.
 
 ## `rsi compare` and the baseline
 

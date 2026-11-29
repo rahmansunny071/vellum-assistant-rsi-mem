@@ -150,6 +150,26 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--target", required=True, help="the category the candidate should improve")
     c.add_argument("--json", action="store_true", help="print the verdict as JSON")
 
+    g = sub.add_parser("gepa", help="evolve a read-path memory prompt with GEPA on the dev slice")
+    g.add_argument("--surface", default="selector", choices=["selector", "router"])
+    g.add_argument("--instance", required=True, help="a dedicated, freshly hatched test instance")
+    g.add_argument("--source", required=True, help="vellum-assistant checkout for vellum_eval")
+    g.add_argument("--spec", default=str(paths.repo_root() / FROZEN_DIR / "spec.toml"))
+    g.add_argument("--budget", type=int, required=True, help="max task evaluations")
+    g.add_argument("--hours", type=float, default=8.0, help="max wall time")
+    g.add_argument("--minibatch", type=int, default=2, help="tasks per reflection step")
+    g.add_argument("--seed-prompt", help="start from this file (default: Vellum's bundled prompt)")
+    g.add_argument("--run-id", help="resume this GEPA run")
+    g.add_argument("--reflection-model", default="qwen3:30b-a3b")
+    g.add_argument("--reflection-url", default="http://127.0.0.1:11434/v1")
+    g.add_argument("--local-root", help="local ConvoMem-layout dataset folder")
+    g.add_argument(
+        "--clean-bundle",
+        default=str(paths.rsi_home() / "eval" / "baseline.vbundle"),
+        help="backup of the freshly hatched instance, restored before every build",
+    )
+    g.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
+
     d = sub.add_parser("diagnose", help="label each wrong answer with where memory failed")
     d.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
 
@@ -185,6 +205,58 @@ def _baseline(args: argparse.Namespace) -> int:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     print(json.dumps(state, indent=1))
+    return 0
+
+
+def _gepa(args: argparse.Namespace) -> int:
+    from rsi import gepa_opt
+    from rsi.lm import LocalLM
+
+    try:
+        check_frozen(paths.repo_root())
+        spec = load_spec(args.spec)
+        if spec.split != "dev":
+            raise SpecError("GEPA tunes on the dev split only")
+        args.no_snapshot_cache = False
+        base = make_runner(args, None)
+        tasks = [gepa_opt.Task(p, s) for p in resolve_personas(spec, base) for s in spec.seeds]
+        if args.seed_prompt:
+            seed_text = Path(args.seed_prompt).read_text()
+        else:
+            seed_text = gepa_opt.bundled_prompt(Path(args.source), args.surface)
+        run_id = args.run_id or new_run_id()
+        workdir = paths.rsi_home() / "gepa" / run_id
+        evaluate = gepa_opt.vellum_eval_fn(
+            spec,
+            lambda folder: make_runner(args, load_candidate(folder)),
+            workdir / "vellum-eval",
+        )
+        summary = gepa_opt.run_gepa(
+            surface=args.surface,
+            seed_text=seed_text,
+            tasks=tasks,
+            evaluate=evaluate,
+            reflection_lm=LocalLM(args.reflection_model, args.reflection_url),
+            workdir=workdir,
+            max_evals=args.budget,
+            max_seconds=args.hours * 3600,
+            minibatch=args.minibatch,
+        )
+    except (FrozenEvaluatorError, SpecError, CandidateError, gepa_opt.GepaError, ValueError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    print(json.dumps(summary, indent=1))
+    print(f"candidates: {workdir / 'candidates'}")
+    if args.mlflow_url:
+        from rsi.mlflow import log_run
+
+        log_run(
+            args.mlflow_url,
+            "vellum-rsi-gepa",
+            run_id,
+            {"surface": args.surface, "spec_hash": spec.hash(), "budget": args.budget},
+            {"seed_score": summary["seed_score"], "best_score": summary["best_score"]},
+        )
     return 0
 
 
@@ -245,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "compare":
         return _compare(args)
+    if args.cmd == "gepa":
+        return _gepa(args)
     if args.cmd == "diagnose":
         run_root = Path(args.run)
         if not (run_root / "record.json").exists():

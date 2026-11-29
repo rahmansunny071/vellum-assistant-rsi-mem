@@ -1,0 +1,178 @@
+"""GEPA over a read-path prompt, with a fake evaluator and a fake reflection model."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from rsi import gepa_opt
+from rsi.candidate import load_candidate
+from rsi.gepa_opt import EvalCache, GepaError, Task, TaskResult, feedback_from_run, run_gepa
+
+SEED = "Select the pages relevant to the reply."
+BETTER = "Select every page that states a fact the question asks about, newest first."
+TASKS = [Task("p0.json", 0), Task("p0.json", 1), Task("p1.json", 0)]
+
+
+def fake_eval(calls):
+    """Scores the prompt by whether it mentions facts; records every real evaluation."""
+
+    def run(folder: Path, task: Task) -> TaskResult:
+        calls.append((folder.name, task.key))
+        text = (folder / "selector.md").read_text()
+        score = 0.8 if "fact" in text else 0.4
+        return TaskResult(score, f"[changing_facts, retrieval_miss] Q: where? ({task.key})")
+
+    return run
+
+
+def fake_lm(prompts):
+    def lm(prompt):
+        prompts.append(prompt if isinstance(prompt, str) else json.dumps(prompt))
+        return f"```\n{BETTER}\n```"
+
+    return lm
+
+
+def test_gepa_finds_and_writes_better_candidate(tmp_path):
+    calls, prompts = [], []
+    summary = run_gepa(
+        surface="selector",
+        seed_text=SEED,
+        tasks=TASKS,
+        evaluate=fake_eval(calls),
+        reflection_lm=fake_lm(prompts),
+        workdir=tmp_path / "run",
+        max_evals=20,
+        max_seconds=600,
+    )
+    assert summary["seed_score"] == pytest.approx(0.4)
+    assert summary["best_score"] == pytest.approx(0.8)
+    best = load_candidate(tmp_path / "run" / "candidates" / summary["best_candidate"])
+    assert (best.folder / "selector.md").read_text().strip() == BETTER
+    assert best.parent == "baseline" and not best.write_path
+    # The reflection model saw the failure feedback.
+    assert any("retrieval_miss" in p for p in prompts)
+    saved = json.loads((tmp_path / "run" / "summary.json").read_text())
+    assert saved["best_candidate"] == summary["best_candidate"]
+    assert BETTER not in json.dumps(saved)
+
+
+def test_resume_reuses_cached_evaluations(tmp_path):
+    calls = []
+    kw = dict(
+        surface="selector",
+        seed_text=SEED,
+        tasks=TASKS,
+        reflection_lm=fake_lm([]),
+        workdir=tmp_path / "run",
+        max_seconds=600,
+    )
+    run_gepa(evaluate=fake_eval(calls), max_evals=20, **kw)
+    first = len(calls)
+    assert first == len(set(calls))  # no (candidate, task) is evaluated twice
+    calls2 = []
+    run_gepa(evaluate=fake_eval(calls2), max_evals=20, **kw)
+    assert calls2 == []
+
+
+def test_budget_is_respected(tmp_path):
+    calls = []
+    run_gepa(
+        surface="selector",
+        seed_text=SEED,
+        tasks=TASKS,
+        evaluate=fake_eval(calls),
+        reflection_lm=fake_lm([]),
+        workdir=tmp_path / "run",
+        max_evals=3,
+        max_seconds=600,
+    )
+    assert len(calls) <= 3 + 2  # the seed's full eval, plus at most one minibatch past the cap
+
+
+def test_write_path_surface_refused(tmp_path):
+    with pytest.raises(GepaError, match="read-path"):
+        run_gepa(
+            surface="consolidation",
+            seed_text=SEED,
+            tasks=TASKS,
+            evaluate=fake_eval([]),
+            reflection_lm=fake_lm([]),
+            workdir=tmp_path,
+            max_evals=3,
+            max_seconds=60,
+        )
+
+
+def test_test_split_refused():
+    from rsi.spec import load_spec, with_split
+
+    spec = load_spec(Path(__file__).resolve().parents[1] / "eval" / "spec.toml")
+    with pytest.raises(GepaError, match="dev only"):
+        gepa_opt.vellum_eval_fn(with_split(spec, "test"), lambda f: None, Path("."))
+
+
+def test_feedback_from_run(tmp_path):
+    rows = [
+        {"question_id": "a", "category": "user_facts", "right": True, "answer_in_memory": True},
+        {
+            "question_id": "b",
+            "category": "user_facts",
+            "right": False,
+            "answer_in_memory": False,
+            "injected_count": 1,
+        },
+        {"question_id": "c", "category": "abstention", "error": "timeout"},
+    ]
+    (tmp_path / "scores.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    plan = {
+        "questions": [
+            {"id": q, "question": f"question {q}", "answer": f"answer {q}"} for q in "abc"
+        ]
+    }
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "answers.jsonl").write_text(
+        json.dumps({"question_id": "b", "reply": "x" * 2000}) + "\n"
+    )
+    acc, text = feedback_from_run(tmp_path)
+    assert acc == pytest.approx(1 / 3)
+    assert "[user_facts, write_miss] Q: question b | expected: answer b" in text
+    assert "[abstention, error]" in text
+    assert "x" * 600 not in text  # long replies are clipped
+
+
+def test_eval_cache_roundtrip(tmp_path):
+    c = EvalCache(tmp_path / "e.jsonl")
+    c.put("cand", TASKS[0], TaskResult(0.5, "fb"))
+    assert EvalCache(tmp_path / "e.jsonl").get("cand", TASKS[0]) == TaskResult(0.5, "fb")
+
+
+def test_local_lm_refuses_remote_url():
+    from rsi.lm import LocalLM
+
+    with pytest.raises(ValueError, match="locally"):
+        LocalLM(base_url="https://api.example.com/v1")
+
+
+def test_cli_gepa_end_to_end_with_fakes(tmp_path, monkeypatch, capsys):
+    from rsi import cli
+
+    monkeypatch.setenv("RSI_HOME", str(tmp_path / "home"))
+    bundle = tmp_path / "clean.vbundle"
+    bundle.write_text("x")
+    seed = tmp_path / "seed.md"
+    seed.write_text(SEED)
+    monkeypatch.setattr(cli, "check_frozen", lambda repo: None)
+    monkeypatch.setattr(cli, "resolve_personas", lambda spec, runner: ["p0.json"])
+    monkeypatch.setattr(gepa_opt, "vellum_eval_fn", lambda spec, mk, out: fake_eval([]))
+    monkeypatch.setattr("rsi.lm.LocalLM.__call__", lambda self, p: f"```\n{BETTER}\n```")
+    argv = ["gepa", "--instance", "i", "--source", ".", "--budget", "12", "--run-id", "g1"]
+    argv += ["--seed-prompt", str(seed), "--clean-bundle", str(bundle)]
+    assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert '"best_score": 0.8' in out
+    assert (tmp_path / "home" / "gepa" / "g1" / "summary.json").exists()
+    # Without a clean bundle it stops before running anything.
+    argv[-1] = str(tmp_path / "missing.vbundle")
+    assert cli.main(argv) == 2
