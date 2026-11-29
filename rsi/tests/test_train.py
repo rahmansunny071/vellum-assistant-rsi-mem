@@ -159,6 +159,9 @@ def test_score_model_refuses_dev_rows_and_compares(tmp_path, monkeypatch):
     adapted = train.score_model(f, "b", Path("/ad"), tmp_path / "ad", server=FakeServer, run=run)
     assert calls[0][:3] == ["arenapy", "-m", "convomem_arena.score_export"]
     assert "http://127.0.0.1:9999/v1" in calls[0]
+    # the adapter is only applied to requests naming mlx_lm.server's default model
+    for argv in calls:
+        assert argv[argv.index("--model") + 1] == "default_model"
     assert FakeServer.started[-1] == ("b", Path("/ad"))
     table = train.compare_table(base, adapted)
     assert table["changing_facts"] == {"n": 4, "base": 0.5, "adapter": 0.75, "delta": 0.25}

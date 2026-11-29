@@ -17,3 +17,6 @@
 
 ## Open
 - The first real run (three adapters, test scores) on the Mac; results table into the plan.
+
+Scoring requests name the model `default_model`: `mlx_lm.server` attaches `--adapter-path` only to
+that name, and a request naming the base repo id reloads the base without the adapter.

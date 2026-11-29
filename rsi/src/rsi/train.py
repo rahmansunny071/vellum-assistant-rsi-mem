@@ -296,6 +296,11 @@ class ModelServer:
             self.proc.kill()
 
 
+# mlx_lm.server attaches --adapter-path only to requests naming this model, so every scoring
+# request names it (a request naming the base repo id reloads the base without the adapter).
+SERVED_MODEL = "default_model"
+
+
 def score_model(
     rows: list[Path],
     base: str,
@@ -312,7 +317,7 @@ def score_model(
     with server(base=base, adapter=adapter) as srv:
         argv = [*arena_command(), "-m", "convomem_arena.score_export", "--rows"]
         argv += [str(r) for r in rows]
-        argv += ["--model-url", srv.url, "--model", base, "--judge-model", judge_model]
+        argv += ["--model-url", srv.url, "--model", SERVED_MODEL, "--judge-model", judge_model]
         argv += ["--out", str(out)]
         if limit:
             argv += ["--limit", str(limit)]
