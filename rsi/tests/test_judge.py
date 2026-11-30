@@ -121,8 +121,9 @@ def make_record(home: Path, run_id: str, split: str = "dev") -> Path:
         (d / "answers.jsonl").write_text("".join(json.dumps(a) + "\n" for a in answers))
         scores = [
             {"question_id": q, "category": c, "right": i % 2 == 0, "judge_error": None}
-            for i, (q, c) in enumerate(QUESTIONS)
+            for i, (q, c) in enumerate(QUESTIONS[:-1])
         ]
+        scores.append({"question_id": QUESTIONS[-1][0], "category": "preferences", "error": "t"})
         (d / "scores.jsonl").write_text("".join(json.dumps(s) + "\n" for s in scores))
         (d / "summary.json").write_text("{}")
     (root / "record.json").write_text(
@@ -193,6 +194,27 @@ def test_check_stops_below_the_bar(tmp_path):
         judge.check(spec, grade=FakeGrade(one_flip), home=home)  # 5/6 = 0.83
 
 
+def test_check_blames_missing_verdicts_not_drift(tmp_path):
+    spec, home = calibrated(tmp_path)
+    with pytest.raises(judge.CalibrationError, match="judge-serve"):
+        judge.check(spec, grade=FakeGrade(lambda it: None), home=home)
+
+
+def test_optimizers_run_the_calibration_check(repo, monkeypatch, tmp_path):
+    seen = []
+
+    def fake_check(spec):
+        seen.append(spec.hash())
+        raise judge.CalibrationError("not calibrated")
+
+    monkeypatch.setattr(cli.judge_mod, "check_once", fake_check)
+    monkeypatch.setattr(cli, "check_frozen", lambda repo: None)
+    spec_path = str(repo / "rsi/eval/spec.toml")
+    common = ["--spec", spec_path, "--source", str(tmp_path), "--instance", "x"]
+    assert cli.main(["optimize", *common, "--budget", "1"]) == 2
+    assert len(seen) == 1
+
+
 def test_check_refuses_an_uncalibrated_card_or_an_edited_set(tmp_path):
     spec = v2_spec(tmp_path)
     with pytest.raises(judge.CalibrationError, match="not calibrated"):
@@ -233,7 +255,9 @@ def test_regrade_writes_tagged_scores_and_keeps_the_originals(tmp_path):
     assert [r["right"] for r in new] == [True] * 8 + [None]  # the errored answer has no verdict
     uf = summary["categories"]["user_facts"]
     assert uf["n"] == 6 and uf["new_accuracy"] == 1.0 and uf["old_accuracy"] == round(4 / 6, 4)
-    assert summary["categories"]["preferences"]["new_errors"] == 2
+    prefs = summary["categories"]["preferences"]
+    assert prefs["ask_errors"] == 2 and prefs["n"] == 4 and prefs["new_errors"] == 0
+    assert prefs["both_judged"] == 4 and prefs["agreement"] == 0.5
     text = (root / f"regrade-{tag}.json").read_text()
     assert "reply" not in text and "answer " not in text
 

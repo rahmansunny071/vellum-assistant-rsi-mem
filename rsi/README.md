@@ -444,8 +444,8 @@ verdict parser have one copy. Start `rsi judge-serve` first.
 - **regrade** re-judges every saved answer of a record without rebuilding memory or asking again.
   It writes `scores.<card hash>.jsonl` next to each run's `scores.jsonl` (left untouched), with
   `judge_card_hash` on every row, and `regrade-<card hash>.json` next to `record.json`: per category
-  the old and new accuracy, how often the two judges agreed and the new judge errors (counts and
-  rates only). The ledger gets `<run-id>-regrade-<card hash>` (kind `regrade`).
+  the old and new accuracy over answered questions, the judge errors of each, and the agreement
+  where both judges gave a verdict (counts and rates only; unanswered questions are `ask_errors`). The ledger gets `<run-id>-regrade-<card hash>` (kind `regrade`).
 
 ## Record schema (`record.json`, schema 1)
 

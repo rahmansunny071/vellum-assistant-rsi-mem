@@ -12,8 +12,9 @@ the judge is the card's model at the card's `base_url` (`rsi judge-serve`).
   and stops below the card's `agreement_min`. `rsi eval` runs it first, once per process.
 - **regrade**: re-judges a record's saved `answers.jsonl` with the card, without rebuilding memory.
   It writes `scores.<card hash>.jsonl` next to each run's `scores.jsonl` (left untouched) and
-  `regrade-<card hash>.json` next to `record.json`: per category the old and new accuracy and how
-  often the two judges agreed (counts and rates only).
+  `regrade-<card hash>.json` next to `record.json`: per category the old and new accuracy over the
+  answered questions, and how often the two judges agreed where both gave a verdict (counts and
+  rates only; unanswered questions are counted as `ask_errors`).
 """
 
 from __future__ import annotations
@@ -196,8 +197,16 @@ def check(spec: Spec, *, grade: Grade | None = None, home: Path | None = None) -
     if _sha256(path) != cal["sha256"]:
         raise CalibrationError(f"{path} doesn't match the card's calibration sha256")
     items = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    if not items:
+        raise CalibrationError(f"{path} is empty")
     frozen = [it.pop("verdict") for it in items]
     rows = grade(items, spec.judge_model, nocache_url(spec.judge_base_url))
+    failed = sum(r["right"] is None for r in rows)
+    if failed:
+        raise CalibrationError(
+            f"the judge returned no verdict for {failed} of {len(rows)} calibration items "
+            "(is `rsi judge-serve` running?); not scoring"
+        )
     agreement = sum(r["right"] == v for r, v in zip(rows, frozen, strict=True)) / len(items)
     if agreement < float(cal["agreement_min"]):
         raise CalibrationError(
@@ -211,7 +220,8 @@ _checked: dict[str, float | None] = {}
 
 
 def check_once(spec: Spec, **kw) -> float | None:
-    """`check`, at most once per card per process (GEPA and optimize evaluate many times)."""
+    """`check`, at most once per card per process: `rsi eval`, and `rsi gepa` and `rsi optimize`
+    before their first evaluation."""
     key = spec.judge_card_hash
     if key not in _checked:
         _checked[key] = check(spec, **kw)
@@ -224,7 +234,16 @@ def regrade(run_root: Path, spec: Spec, *, grade: Grade | None = None) -> dict:
     _check_card(spec)
     tag = spec.judge_card_hash
     table: dict[str, dict[str, int]] = defaultdict(
-        lambda: {"n": 0, "old_right": 0, "new_right": 0, "agree": 0, "new_errors": 0}
+        lambda: {
+            "n": 0,
+            "ask_errors": 0,
+            "old_right": 0,
+            "new_right": 0,
+            "old_errors": 0,
+            "new_errors": 0,
+            "both_judged": 0,
+            "agree": 0,
+        }
     )
     runs = run_dirs(run_root)
     if not runs:
@@ -250,11 +269,18 @@ def regrade(run_root: Path, spec: Spec, *, grade: Grade | None = None) -> dict:
                 new["judge_error"] = v["error"]
             rows.append(new)
             t = table[old["category"]]
+            if "error" in old:  # never answered: neither judge saw it
+                t["ask_errors"] += 1
+                continue
             t["n"] += 1
-            t["old_right"] += old.get("right") is True
-            t["new_right"] += new["right"] is True
-            t["agree"] += (old.get("right") is True) == (new["right"] is True)
-            t["new_errors"] += new["right"] is None
+            o, nw = old.get("right"), new["right"]
+            t["old_right"] += o is True
+            t["new_right"] += nw is True
+            t["old_errors"] += o is None
+            t["new_errors"] += nw is None
+            if o is not None and nw is not None:
+                t["both_judged"] += 1
+                t["agree"] += o == nw
         (run_dir / f"scores.{tag}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 
     def rates(t: dict[str, int]) -> dict:
@@ -263,7 +289,7 @@ def regrade(run_root: Path, spec: Spec, *, grade: Grade | None = None) -> dict:
             **t,
             "old_accuracy": round(t["old_right"] / n, 4) if n else None,
             "new_accuracy": round(t["new_right"] / n, 4) if n else None,
-            "agreement": round(t["agree"] / n, 4) if n else None,
+            "agreement": round(t["agree"] / t["both_judged"], 4) if t["both_judged"] else None,
         }
 
     total: dict[str, int] = defaultdict(int)

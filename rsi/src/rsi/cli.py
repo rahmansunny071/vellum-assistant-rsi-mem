@@ -627,6 +627,7 @@ def _dev_tasks(args: argparse.Namespace) -> tuple[Spec, list]:
     spec = load_spec(args.spec)
     if spec.split != "dev":
         raise SpecError("optimizers tune on the dev split only")
+    judge_mod.check_once(spec)  # every candidate is graded by a judge that passed calibration
     args.no_snapshot_cache = False
     base = make_runner(args, None)
     tasks = [gepa_opt.Task(p, s) for p in resolve_personas(spec, base) for s in spec.seeds]
@@ -667,7 +668,14 @@ def _optimize(args: argparse.Namespace) -> int:
                 minibatch=args.minibatch,
                 seed=args.seed,
             )
-    except (FrozenEvaluatorError, SpecError, CandidateError, gepa_opt.GepaError, ValueError) as err:
+    except (
+        FrozenEvaluatorError,
+        SpecError,
+        CandidateError,
+        gepa_opt.GepaError,
+        ValueError,
+        judge_mod.CalibrationError,
+    ) as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     except subprocess.CalledProcessError as err:
@@ -713,7 +721,14 @@ def _gepa(args: argparse.Namespace) -> int:
             max_seconds=args.hours * 3600,
             minibatch=args.minibatch,
         )
-    except (FrozenEvaluatorError, SpecError, CandidateError, gepa_opt.GepaError, ValueError) as err:
+    except (
+        FrozenEvaluatorError,
+        SpecError,
+        CandidateError,
+        gepa_opt.GepaError,
+        ValueError,
+        judge_mod.CalibrationError,
+    ) as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     except subprocess.CalledProcessError as err:
