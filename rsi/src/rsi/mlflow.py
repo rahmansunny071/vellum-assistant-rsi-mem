@@ -26,6 +26,7 @@ EXPERIMENTS = {
     "probe": "vellum-rsi-eval",
     "regrade": "vellum-rsi-eval",
     "smoke": "vellum-rsi-eval",
+    "report": "vellum-rsi-eval",
     "compare": "vellum-rsi-eval",
     "gepa": "vellum-rsi-gepa",
     "optimize": "vellum-rsi-optimize",

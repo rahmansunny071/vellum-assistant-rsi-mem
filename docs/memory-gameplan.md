@@ -487,6 +487,11 @@ reuse the anchor's cached memory snapshots and are fast. The retrospective and c
 swaps rebuild memory: about one spec v2 split each, overnight. The swaps run on dev only, and the
 anchors on dev and test.
 
+**Tables.** `rsi report anchors --small RUN --claude RUN` writes the anchor table, and
+`rsi report callsites --small RUN --claude RUN --run s-retro=RUN ...` adds each swap's gap closed
+(S-runs) or gap lost (C-runs). Both refuse runs from different specs, splits, personas or seeds,
+and leave a share out where the anchor gap is within noise (`rsi/README.md`).
+
 **Interactions.** Swaps don't add up: better capture is worth less if consolidation then drops
 the facts. The two directions bound each site's contribution. The S-run is the gain from fixing
 that site alone, and the C-run is the loss from leaving it alone weak.

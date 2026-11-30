@@ -15,6 +15,7 @@ from pathlib import Path
 from rsi import baseline, callsites, gitstate, judge_serve, ledger, mlflow, paths
 from rsi import judge as judge_mod
 from rsi import probe as probe_mod
+from rsi import report as report_mod
 from rsi import smoke as smoke_mod
 from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
@@ -439,6 +440,26 @@ def build_parser() -> argparse.ArgumentParser:
     csp.add_argument("--out", help="folder (default: ~/.vellum-rsi/candidates/callsites)")
     csp.add_argument("--force", action="store_true", help="replace differing candidate files")
 
+    rp = sub.add_parser("report", help="anchor and per-call-site tables from finished records")
+    rpsub = rp.add_subparsers(dest="report_cmd", required=True)
+    for name, text in (
+        ("anchors", "small anchor next to the Claude anchor, gap per category"),
+        ("callsites", "the anchors plus the share of each gap a swap run closes or loses"),
+    ):
+        r = rpsub.add_parser(name, help=text)
+        r.add_argument("--small", required=True, help="anchor-small run id or folder")
+        r.add_argument("--claude", required=True, help="anchor-claude run id or folder")
+        if name == "callsites":
+            r.add_argument(
+                "--run",
+                action="append",
+                default=[],
+                metavar="NAME=RUN",
+                help="a swap run, e.g. s-retro=<run id> (repeat)",
+            )
+        r.add_argument("--out", help="folder (default: ~/.vellum-rsi/reports/<kind>-<run id>)")
+        r.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
+
     sm = sub.add_parser("smoke", help="can one profile drive every memory call site? (1 persona)")
     sm.add_argument("--profile", required=True, help="a profile in eval/profiles.toml")
     sm.add_argument("--instance", required=True, help="a dedicated, freshly hatched test instance")
@@ -845,6 +866,54 @@ def _smoke(args: argparse.Namespace) -> int:
     return 1 if summary.get("stalled") else 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    def load(run: str) -> dict | None:
+        root = _record_root(run)
+        return None if root is None else report_mod.load_run(root)
+
+    small, claude = load(args.small), load(args.claude)
+    if small is None or claude is None:
+        return 2
+    try:
+        if args.report_cmd == "anchors":
+            report = report_mod.anchors(small, claude)
+        else:
+            swaps = {}
+            for item in args.run:
+                name, sep, run = item.partition("=")
+                if not sep or not name or not run:
+                    raise report_mod.ReportError(f"--run wants NAME=RUN, got {item!r}")
+                loaded = load(run)
+                if loaded is None:
+                    return 2
+                swaps[name] = loaded
+            report = report_mod.callsites(small, claude, swaps)
+    except (report_mod.ReportError, RecordError, OSError, ValueError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    run_id = f"report-{report['kind']}-{new_run_id()}"
+    out = Path(args.out) if args.out else paths.rsi_home() / "reports" / run_id
+    js, md = report_mod.write_report(report, out)
+    print(md.read_text(), end="")
+    print(f"report: {js}\nreport: {md}")
+    line = ledger.entry(
+        "report",
+        run_id,
+        out,
+        params={
+            "report": report["kind"],
+            "split": report["split"],
+            "spec_hash": report["spec_hash"],
+            "small": report["runs"]["small"]["run_id"],
+            "claude": report["runs"]["claude"]["run_id"],
+            **{f"swap_{n}": sw["run_id"] for n, sw in report.get("swaps", {}).items()},
+        },
+        metrics=report_mod.metrics(report),
+    )
+    ledger.track(line, _logger(args.mlflow_url))
+    return 0
+
+
 def _callsites(args: argparse.Namespace) -> int:
     out = Path(args.out).expanduser() if args.out else paths.rsi_home() / "candidates" / "callsites"
     try:
@@ -923,6 +992,8 @@ def main(argv: list[str] | None = None) -> int:
         return _judge_serve(args)
     if args.cmd == "smoke":
         return _smoke(args)
+    if args.cmd == "report":
+        return _report(args)
     if args.cmd == "callsites":
         return _callsites(args)
     if args.cmd == "baseline":
