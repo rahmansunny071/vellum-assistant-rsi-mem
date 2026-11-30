@@ -149,3 +149,91 @@ def test_runner_passes_clean_bundle_to_vellum_eval(tmp_path, monkeypatch):
     argv = calls[0]
     assert argv[argv.index("--baseline") + 1] == str(tmp_path / "b.vbundle")
     assert argv[-2:] == ["--config", "memory.v3.k=1"]
+
+
+PROFILES = """
+[claude-sonnet]
+provider = "claude-code"
+model = "claude-sonnet-5-5"
+[small]
+provider = "ollama"
+model = "qwen3:4b"
+"""
+
+
+def models_candidate(tmp_path: Path, body: str):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    profiles = tmp_path / "profiles.toml"
+    profiles.write_text(PROFILES)
+    folder = write(tmp_path / "m", f'id = "m1"\n[models]\n{body}\n')
+    return load_candidate(folder, profiles_file=profiles)
+
+
+@pytest.mark.parametrize(
+    "body, match",
+    [
+        ('nope = "small"', "unknown call site"),
+        ('mainAgent = "claude-opus"', "unknown profile"),
+        ("mainAgent = 3", "unknown profile"),
+    ],
+)
+def test_models_table_is_validated(tmp_path, body, match):
+    with pytest.raises(CandidateError, match=match):
+        models_candidate(tmp_path, body)
+
+
+def test_write_site_model_changes_the_write_signature_read_site_does_not(tmp_path):
+    answer = models_candidate(tmp_path / "a", 'mainAgent = "claude-sonnet"')
+    assert not answer.write_path and answer.has_read_path
+    assert answer.write_signature() == {}
+    retro = models_candidate(tmp_path / "b", 'memoryRetrospective = "claude-sonnet"')
+    assert retro.write_path and not retro.has_read_path
+    sig = retro.write_signature()["models"]
+    assert sig == {
+        "memoryRetrospective": {
+            "profile": "claude-sonnet",
+            "provider": "claude-code",
+            "model": "claude-sonnet-5-5",
+        }
+    }
+    assert retro.surfaces == ["models"]
+
+
+def test_models_overlay_defines_profiles_before_routing(tmp_path):
+    c = models_candidate(tmp_path, 'recall = "small"\nmainAgent = "claude-sonnet"')
+    args = c.overlay_args()[1::2]
+    assert args == [
+        'llm.profiles.claude-sonnet={"provider": "claude-code", "model": "claude-sonnet-5-5"}',
+        'llm.profiles.small={"provider": "ollama", "model": "qwen3:4b"}',
+        'llm.callSites.mainAgent.profile="claude-sonnet"',
+        'llm.callSites.recall.profile="small"',
+    ]
+    assert c.meta()["models"]["recall"]["model"] == "qwen3:4b"
+
+
+def test_repo_profiles_load():
+    from rsi.candidate import load_profiles
+
+    assert {"claude-sonnet", "claude-haiku", "small"} <= set(load_profiles())
+
+
+def test_callsites_plan_writes_anchors_and_swaps(tmp_path, capsys):
+    from rsi import callsites
+
+    out = tmp_path / "cs"
+    assert cli.main(["callsites", "plan", "--out", str(out)]) == 0
+    names = sorted(p.name for p in out.iterdir())
+    assert names == sorted(
+        ["anchor-small", "anchor-claude"]
+        + [f"{k}-{g}" for k in "sc" for g in ("retro", "cons", "answer", "read")]
+    )
+    s_read = load_candidate(out / "s-read").models
+    assert s_read["recall"] == "claude-haiku" and s_read["mainAgent"] == "small"
+    c_cons = load_candidate(out / "c-cons").models
+    assert c_cons["memoryV2Consolidation"] == "small" and c_cons["mainAgent"] == "claude-sonnet"
+    assert load_candidate(out / "anchor-claude").models == callsites.UPPER
+    # Re-running is a no-op; a hand edit is not overwritten without --force.
+    assert cli.main(["callsites", "plan", "--out", str(out)]) == 0
+    (out / "s-read" / "candidate.toml").write_text('id = "x"\n[config]\n"memory.a" = 1\n')
+    assert cli.main(["callsites", "plan", "--out", str(out)]) == 2
+    assert cli.main(["callsites", "plan", "--out", str(out), "--force"]) == 0

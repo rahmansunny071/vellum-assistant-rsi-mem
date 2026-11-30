@@ -123,6 +123,34 @@ The record keeps the candidate's id and parent, and in `candidate_meta` its surf
 write-path flag and a SHA-256 of each prompt file, never the prompt text. `rsi compare` works on it
 unchanged.
 
+### Call-site models: `[models]` and `rsi callsites plan`
+
+A candidate can also route LLM call sites to profiles defined in `eval/profiles.toml`
+(`claude-sonnet` is Sonnet 5.5 and `claude-haiku` is Haiku 5.5, both through Claude Code on the
+subscription; `small` is the local small model):
+
+```toml
+id = "s-retro"
+[models]                          # call site = profile in eval/profiles.toml
+memoryRetrospective = "claude-sonnet"
+mainAgent = "small"
+```
+
+The sites are `mainAgent`, `memoryRetrospective`, `memoryV2Consolidation`, `memoryV2Sweep`,
+`memoryV3SelectL2` and `recall`. After every restore the overlay sets `llm.profiles.<name>` to each
+profile's table, then `llm.callSites.<site>.profile`. Routing a memory-writing site
+(`memoryRetrospective`, `memoryV2Consolidation`, `memoryV2Sweep`) makes a write-path candidate:
+its snapshots are keyed by the site and the full profile. The record's `candidate_meta.models` keeps
+the site, profile, provider and model. `profiles.toml` is part of the eval setup; change it in a PR
+of its own.
+
+`rsi callsites plan [--out DIR] [--force]` writes the phase 2c swap candidates (default
+`~/.vellum-rsi/candidates/callsites/`): `anchor-small` (every site small), `anchor-claude` (the
+upper bound), and for each group (`retro`, `cons`, `answer`, `read` = `memoryV3SelectL2` and
+`recall`) `s-<group>` (small, with that group on Claude) and `c-<group>` (Claude, with that group
+small). Run each with `rsi eval --candidate <folder>`. A hand-edited candidate file is kept unless
+`--force`.
+
 ## `rsi gepa`: evolve a memory prompt
 
 ```bash
