@@ -19,7 +19,12 @@ and we report every stage as progress toward a Claude-powered upper bound.
   2. Improve that model with fine-tuning or RL.
   3. Keep the improved model fixed and tune Vellum's prompt-based memory components.
   4. Report the progress made at every stage.
-- **Optimize a subset of categories:** three are chosen from the options in section 3.
+- **Optimize a subset of categories:** option A, which is `user_facts`, `changing_facts` and
+  `preferences`. `abstention` stays in every run as a guardrail.
+- **The Opus judge is frozen** for every eval: one judge card (section 4.1), recorded with every
+  run.
+- **Every experiment run is tracked in MLflow** and stays readable locally when the server is
+  down (section 4.5).
 
 **In short:**
 
@@ -87,6 +92,95 @@ are exposed to it over MCP. The Opus judge has a separate gap. The convomem-aren
 OpenAI-compatible endpoint (`JudgeEndpoint`), so an Opus judge needs a loopback shim that serves
 that API over Claude Code.
 
+### 1.1 Every memory component, by kind
+
+This is everything a memory change can touch. **Kinds:**
+
+- **Prompt:** text a model reads. It can be overridden by a file, so a tuning candidate is text,
+  not code.
+- **Mechanical:** deterministic Vellum code or config, with no model in it.
+- **Model:** an LLM call site, routed per call site.
+- **Embedding:** vectors for retrieval.
+
+**Tunable by:**
+
+- **GEPA:** prompt evolution (`rsi gepa`).
+- **config:** a `memory.*` key (`rsi optimize` or a candidate).
+- **training:** an adapter or a model swap.
+- **code PR:** a change to the code, reviewed by you.
+
+Paths are under `assistant/src/plugins/defaults/memory/` unless stated.
+
+**Capture** (what gets saved)
+
+| Component | Kind | Where | Tunable by |
+|---|---|---|---|
+| Chat model deciding to call `remember` | Model (`mainAgent`) | `daemon/conversation.ts` | training, model swap |
+| `remember` tool description and content guidance | Prompt | `graph/tools.ts` (`REMEMBER_CONTENT_DESCRIPTION`, page-hint guidance) | code PR (no override file yet) |
+| `recall` tool description | Prompt | `graph/tools.ts` | code PR |
+| Retrospective agent | Model (`memoryRetrospective`) | `memory-retrospective-job.ts` | training, model swap |
+| Retrospective instruction template | Prompt | `memory-retrospective-prompt.ts`, override `memory.retrospective.promptPath` | GEPA (surface `retrospective`) |
+| Retrospective triggers: message count, interval, cooldown, pre-compaction, scheduled sweep | Mechanical | `memory-retrospective-trigger-check.ts`, `memory-retrospective-enqueue.ts`, config `memory.retrospective.*` | config |
+| Retrospective window, cursor and `<already_remembered>` dedup list | Mechanical | `memory-retrospective-cursor*.ts`, `memory-retrospective-state.ts` | code PR |
+| Idle sweep agent | Model (`memoryV2Sweep`) | `substrate/sweep-job.ts` | config (`sweep_enabled`), training |
+| Sweep prompt | Prompt | `substrate/prompts/sweep.ts` | code PR (no override file) |
+| Buffer file and entry format (`buffer.md`, daily archive) | Mechanical | `buffer-file.ts`, `buffer-format.ts`, `graph/tool-handlers.ts` (`handleRemember`) | code PR |
+
+**Consolidation** (what survives)
+
+| Component | Kind | Where | Tunable by |
+|---|---|---|---|
+| Consolidation agent | Model (`memoryV2Consolidation`) | `substrate/consolidation-job.ts` | training, model swap |
+| Consolidation prompt (v3 article shape, placeholders `{{CUTOFF}}`, `{{BUFFER_ENTRIES}}`, ...) | Prompt | `substrate/prompts/consolidation.ts`, override `memory.substrate.consolidation_prompt_path` | GEPA (surface `consolidation`) |
+| Consolidation scheduling: interval, buffer-size trigger, staleness override, backoff, per-run cap | Mechanical | `jobs-worker.ts`, `substrate/tuning.ts` (`consolidation_*` keys) | config |
+| Tools the consolidation agent may use | Mechanical | `substrate/consolidation-tool-surface.ts` | code PR |
+| Buffer consume after a verified page write | Mechanical | `buffer-file.ts`, `memory-run-evidence.ts` | code PR |
+| Concept pages, frontmatter, links and edges, page index, dangling-link repair | Mechanical | `substrate/page-store.ts`, `page-index.ts`, `page-links.ts`, `edge-index.ts`; `frontmatter.ts` | code PR |
+| Aggregate views (`essentials`, `threads`, `recent`) | Mechanical (written by the consolidation model) | `memory/` workspace files | via the consolidation prompt |
+| Deterministic ingest (not used by the eval) | Mechanical | `substrate/ingest.ts` | n/a |
+
+**Indexing**
+
+| Component | Kind | Where | Tunable by |
+|---|---|---|---|
+| Dense embeddings of pages and sections | Embedding | `embeddings.ts`, `persistence/embeddings/` (config `memory.embeddings.provider`, default `auto`; local default `Xenova/bge-small-en-v1.5`, Ollama default `nomic-embed-text`) | config (model swap), and needs a re-embed |
+| Section-level dense store | Embedding | `v3/section-dense-store.ts` | config |
+| Sparse BM25 vectors | Mechanical | `substrate/sparse-bm25.ts` (`bm25_k1`, `bm25_b`) | config |
+| Qdrant collection | Mechanical | `substrate/qdrant.ts` | n/a |
+| Re-embed and v3 maintain jobs (learned edges, lanes version) | Mechanical | `substrate/reembed-job.ts`, `v3/maintain-job.ts`, `v3/learned-edges.ts` | config |
+
+**Retrieval and injection** (what the chat model sees)
+
+| Component | Kind | Where | Tunable by |
+|---|---|---|---|
+| Lean-profile gate (fewer than 10 pages means inject everything, no selector) | Mechanical | `v3/gate.ts`, `v3/tuning-profile.ts` | config, code PR |
+| Lanes: hot, fresh, core, entity, rare-term, needle, dense, span query, edges | Mechanical | `v3/hot-set.ts`, `fresh-set.ts`, `core-set.ts`, `entity-lane.ts`, `rare-term-lane.ts`, `section-needle.ts`, `dense.ts`, `span-query.ts`, `edge.ts` | config (`memory.v3.*` lane sizes, edge caps) |
+| Hybrid scoring (dense and sparse weights, ANN limit) | Mechanical | `substrate/sim.ts`, `substrate/tuning.ts` | config |
+| Pool building, cards, sections | Mechanical | `v3/orchestrate.ts`, `v3/card.ts`, `v3/sections.ts`, `v3/page-content.ts` | code PR |
+| Selector | Model (`memoryV3SelectL2`) | `v3/pool-select.ts` | training, model swap, config (`selectorEnabled`) |
+| Selector system prompt | Prompt | `v3/pool-select.ts` (`SYSTEM_PROMPT`), override `memory.v3.selectorPromptPath` | GEPA (surface `selector`) |
+| `<memory>` rendering, per-section dedup, prune valve, `<memory_pointer>` | Mechanical | `v3/render-injection.ts`, `v3/ever-injected-store.ts`, `v3/prune.ts`, `v3/injector.ts` | code PR |
+| Static `<info>` block (essentials, threads, recent, buffer) | Mechanical | `substrate/static-context.ts` | code PR |
+| `recall` search agent | Model (`recall`) | `context-search/agent-runner.ts` | training, model swap |
+
+**Answering**
+
+| Component | Kind | Where | Tunable by |
+|---|---|---|---|
+| Chat model answering from injected memory | Model (`mainAgent`) | `daemon/conversation.ts` | training, model swap |
+| System prompt around memory | Prompt | `assistant/src/prompts/` | code PR, last resort (`AGENTS.md`: system prompt minimalism) |
+
+**Measurement** (frozen: never tuned)
+
+| Component | Kind | Where |
+|---|---|---|
+| Opus judge with the official ConvoMem judge prompts | Model + Prompt | convomem-arena `judge_client`, judge card in spec v2 |
+| Spec, record, gate, diagnose | Mechanical | `rsi/eval/spec.toml`, `rsi/src/rsi/{spec,record,gate,diagnose}.py` |
+| Logs and traces (`memory_v3_pool_inputs`, selection log, MLflow spans) | Mechanical | `v3/pool-log-store.ts`, `v3/selection-log-store.ts`, `telemetry/mlflow/` |
+
+**Out of scope:** the v1 and v2 engines (`v1/`, `v2/`, the `memoryRouter`, `memoryExtraction`
+and `memoryRetrieval` call sites) and procedural skill authoring by the retrospective.
+
 **Three consequences for planning:**
 
 1. **The two eval tools exercise different capture paths.** `vellum_eval` *imports* each
@@ -138,21 +232,26 @@ conflicts with the evidence. A larger spec dilutes these.
 
 ---
 
-## 3. Which categories to optimize: three options
+## 3. Which categories to optimize (decided: option A)
 
 Baseline accuracy, M4, qwen judge, dev, 2 seeds: abstention 0.92, changing_facts 0.67,
-user_facts 0.58, preferences 0.25. `assistant_facts` and `implicit_connections` have not been
-measured.
+user_facts 0.58, preferences 0.25.
 
-| Option | Target categories | Why | Trade-off |
-|---|---|---|---|
-| **A (recommended)** | `user_facts`, `changing_facts`, `preferences` | They hold every baseline miss with headroom, and together they cover all three failure stages: capture and consolidation for the two fact categories, answering for preferences. Two of them have a deterministic `exact_match` reward for RL, and preferences gets DPO from judged pairs. All the existing tooling (#11, #49, #14, #17) already targets them. | Doesn't push into multi-hop reasoning. |
-| **B: the harder memory skills** | `changing_facts`, `preferences`, `implicit_connections` | These test what separates real memory from search: updates, applying a taste, and linking facts the user never connected. They're the most impressive gains if they come. | `implicit_connections` is unmeasured and needs a judge reward. Expect slow, noisy progress and an extra baseline run before we know the headroom. |
-| **C: the RL-friendly set** | `user_facts`, `changing_facts`, `abstention` | Each has a cheap, deterministic or near-deterministic reward, which makes the fine-tuning and RL phase fastest to iterate on. Abstention guards against hallucinated memory. | Abstention is already at 0.92, so little headroom, and the weakest category (preferences) is left alone. |
+**Targets: `user_facts`, `changing_facts`, `preferences`.**
 
-Whatever is chosen, **`abstention` stays in every run as a guardrail** (no regression beyond its
-noise band), even when it isn't a target. Under option A, spec v2 scores four categories: the
-three targets plus abstention.
+- Together they hold every baseline miss with headroom.
+- They cover all three failure stages: capture and consolidation for the two fact categories,
+  answering for preferences.
+- The two fact categories have a deterministic `exact_match` reward for RL. Preferences gets
+  DPO from judged pairs.
+- The existing tooling (#11, #49, #14, #17) already targets them.
+
+**Guardrail: `abstention`.** It is scored in every run and may not drop by more than its noise
+band. It catches a change that "remembers" by hallucinating.
+
+Options B (`changing_facts`, `preferences`, `implicit_connections`) and C (`user_facts`,
+`changing_facts`, `abstention`) were considered. `implicit_connections` and `assistant_facts`
+can join in a later spec once these three move.
 
 ---
 
@@ -173,13 +272,38 @@ because the evaluator is frozen.
 | Seeds | 3 (2 recorded) | 3 |
 | Questions per category, per split | 18 | **54** |
 | History size, max evidence | 16, 2 | 16, 2 (unchanged, so builds stay comparable) |
-| Judge | `qwen3:30b-a3b` | **Opus via the Claude Code shim** |
+| Judge | `qwen3:30b-a3b` | **the frozen Opus judge card (below)** |
 | Qdrant | shared across personas | reset per persona (convomem-arena #59) |
 
 At n = 54 and p = 0.6, the standard error per category is about 0.07, half of v1's. The gate's
 noise band is re-measured on v2 with an A/A run: the unchanged baseline run twice.
 
-**The judge is fixed for the whole plan.** Every reported number (upper bound, every
+**The judge is frozen for every eval.** It is defined once as a **judge card**, a small file
+next to `spec.toml` whose hash is part of the spec hash. A record whose judge card hash differs
+can't be compared or gated. The card pins:
+
+- **Model:** the full model ID (for example `claude-opus-5-5`), never the `opus` alias, which
+  Claude Code can move to a newer model.
+- **Route:** the loopback shim over Claude Code, and the Claude Code CLI version.
+- **Prompts:** the official ConvoMem judge prompt per category, taken from the pinned
+  convomem-arena version, with a hash of each prompt.
+- **Settings:** effort, thinking off, maximum output tokens, and the verdict parser (RIGHT or
+  WRONG). Claude Code doesn't expose temperature, so the card records that it is the default.
+- **Calibration set:** 40 fixed (question, answer) pairs from dev personas, with verdicts
+  frozen when the card is created.
+
+Two things guard the freeze:
+
+- **A calibration check at the start of every eval.** The judge re-grades the calibration set.
+  Under 95% agreement with the frozen verdicts, the run stops. That catches silent model drift
+  behind a fixed ID, or a CLI change.
+- **A verdict cache** keyed by (judge card hash, question id, answer hash). Re-scoring the same
+  answers never calls the judge again, and a changed judge can't mix into old numbers.
+
+Changing the card is a spec change: its own PR, then every anchor is re-judged from saved
+answers. The judge prompts and answers are kept, so re-judging needs no rebuild.
+
+Every reported number (upper bound, every
 small-model stage) uses the Opus judge on spec v2. For GEPA's inner loop and RL rewards, where
 thousands of judgements would burn the subscription, use the cheap signals in 4.2 and a local
 judge. Only finalists and stage reports go through Opus.
@@ -219,6 +343,47 @@ change in a way that would move it. Run it overnight with `acp.maxConcurrentSess
 and with back-off and resume, as `docs/vellum-rsi-plan.md` section 1.1 plans. The number of
 calls per build is unknown until phase 1 measures it.
 
+### 4.5 Experiment tracking: every run in MLflow, readable without it
+
+**The rule:** the run directory on disk is the source of truth, MLflow is the index and the UI,
+and both live under `~/.vellum-rsi/`. Nothing is lost if the server is down, and anything can be
+re-logged later.
+
+**What is stored:**
+
+| Layer | Contents | Format | Readable without the server? |
+|---|---|---|---|
+| Run directory, `~/.vellum-rsi/runs/<run id>/` | `record.json`, `summary.json`, `failures.jsonl`, per-question answers and verdicts, `build.json`, the candidate folder copy, the judge card, the model and adapter manifest, timings and Claude call counts | JSON, JSONL and plain text | yes: plain files |
+| Run ledger, `~/.vellum-rsi/runs.jsonl` | one line per run: run id, kind (eval, gepa, train, probe, replay), phase, spec hash, judge card hash, candidate hash, git SHAs (Vellum, convomem-arena), model per call site, adapter hash, metrics per category and seed, gap closed, status, and whether MLflow logging worked | JSONL, append-only | yes: `jq`, pandas, DuckDB |
+| MLflow tracking store | experiments `vellum-rsi-eval` (runs), `vellum-rsi-train`, `vellum-rsi-gepa` and `vellum-rsi` (turn traces), with params, metrics, tags and the run directory as artifacts | SQLite `~/.vellum-rsi/mlflow/mlflow.db`, artifacts in `~/.vellum-rsi/mlflow/mlartifacts/` | yes: `mlflow ui` or `mlflow.search_runs()` with `sqlite:///` as the tracking URI read the same files with no server running |
+| Exports | `rsi export` writes all runs to `exports/<date>/runs.csv`, plus `runs.parquet` when pyarrow is available (it is in MLflow's own venv), plus a copy of the ledger | CSV, Parquet | yes |
+| Backups | nightly `sqlite3 mlflow.db ".backup ..."`, which is safe while the server runs, plus an rsync of artifacts and runs to `~/.vellum-rsi/backups/` (and Time Machine, if on) | SQLite, files | yes |
+
+**How runs get in:**
+
+1. Every `rsi` command (eval, gepa, train, eval-model, probe, compare, and replay through a thin
+   wrapper) writes its run directory and ledger line **first**.
+2. It then logs to MLflow. A failure is noted in the ledger (`mlflow: pending`) and never fails
+   the run.
+3. `rsi mlflow sync` re-logs every pending run from its run directory, so a run made while the
+   server was down shows up later, and it is idempotent by run id. That also backfills runs
+   recorded before this existed, such as the M4 baseline.
+4. Fix Vellum #42 first: the score record currently gets HTTP 405 from MLflow.
+
+**Privacy:** the run directories hold ConvoMem-derived synthetic text (answers, saves, pages).
+They stay local. They're never committed or uploaded, and MLflow listens on loopback only.
+
+**Other suggestions:**
+
+- **Content hashes everywhere:** spec, judge card, candidate folder, adapter weights and dataset
+  slice. Two runs are comparable exactly when their hashes say so, whichever tool reads them.
+- **One MLflow parent run per stage report** (phase 2 anchors, phase 3 adapters, phase 4
+  prompts), with child runs per eval. The gap-closed numbers then roll up in one view.
+- **Don't add a second tracker** (W&B, DVC). It would need a service or a dependency, and the
+  ledger plus SQLite already make the data portable.
+- **Keep model weights and adapters outside MLflow artifacts** (`~/.vellum-rsi/adapters/`).
+  Record their hash and path, so the database stays small and backups stay fast.
+
 ---
 
 ## 5. Phased roadmap
@@ -231,18 +396,25 @@ the result is REJECT.
 - Merge PR #47. Land spec v2 in its own PR: 6 + 6 personas, 3 questions per category, the chosen
   categories, Qdrant reset per persona (convomem-arena #59).
 - Add the capture and write probes as `rsi` commands over existing snapshots.
-- Fix Vellum #42 (MLflow 405), so records log.
+- Experiment tracking (4.5): fix Vellum #42 (MLflow 405), add the run ledger, `rsi mlflow sync`
+  and `rsi export`, set up nightly backups, and backfill the M4 runs.
 
-**Accept when:** spec v2 is merged with its hash, the probes reproduce the PR #47 counts on the
-v1 builds, and #59 and #42 are closed.
+**Accept when:**
+- spec v2 is merged with its hash
+- the probes reproduce the PR #47 counts on the v1 builds
+- #59 and #42 are closed
+- with the MLflow server stopped, a new eval still finishes and writes its ledger line, and
+  after a restart `rsi mlflow sync` logs it
+- `rsi export` produces a CSV that holds every run, including the backfilled M4 baseline
 
 ### Phase 1: Claude plumbing (about 1 to 2 weeks of build)
 
 - **M5 for the memory call sites:** `claude-code` open tool use through Vellum's tools over MCP,
   in the order `memoryRetrospective`, then `memoryV2Consolidation`, then `mainAgent`. Claude
   Code's own tools and settings stay off, and Vellum still does the memory injection.
-- **Opus judge shim:** a loopback OpenAI-compatible endpoint that answers judge prompts through
-  Claude Code (`opus`). It goes in `rsi/` and adds no paid endpoint. convomem-arena stays
+- **Opus judge shim and judge card:** a loopback OpenAI-compatible endpoint that answers judge
+  prompts through Claude Code on the pinned full model ID, plus the judge card with its
+  calibration set (4.1). It goes in `rsi/` and adds no paid endpoint. convomem-arena stays
   unchanged and only gets a new base URL.
 - **Back-off and resume** on rate limits, so a long run picks up where it stopped.
 
@@ -327,7 +499,8 @@ report shows gap closed per stage.
   - spec v2
   - capture and write probes
   - M5 for the memory call sites
-  - the Opus judge shim
+  - the Opus judge shim and judge card
+  - experiment tracking (ledger, sync, export, backups)
   - the small-model tool-use smoke test and baseline
   - the upper-bound run
   - capture and consolidation distillation
@@ -345,7 +518,9 @@ report shows gap closed per stage.
 | D2 | May the Claude route run tuning helpers too (GEPA reflection on Sonnet, synthetic traces only)? | Recommend yes. It's the same subscription path as the upper bound. |
 | D3 | Grow the eval | **Decided:** yes. The spec v2 shape in 4.1 needs a nod |
 | D4 | Ever score on personal data from pensieve-traces? | Recommend report-only, local models only, after phase 4 |
-| D5 | Which three categories | **Open:** options A, B and C in section 3. A is recommended |
+| D5 | Which three categories | **Decided:** A (`user_facts`, `changing_facts`, `preferences`), abstention as a guardrail |
+| D9 | Judge | **Decided:** Opus, frozen through a judge card for every eval |
+| D10 | Tracking | **Decided:** every run in MLflow and readable without it (4.5). The ledger, export and backup design needs a nod |
 | D6 | Merge PR #47? | Recommend merging |
 | D7 | Sonnet/Haiku split per call site (section 1) | Recommend as proposed, plus one all-Sonnet run |
 | D8 | Which small model to carry forward | Decided by phase 2's numbers. The default is Qwen3-4B |
