@@ -326,6 +326,35 @@ question by string matching (no LLM):
 It writes `failures.jsonl` (persona, seed, question id, category, label) into the run folder and adds
 per-category label counts to `record.json` under `failures`. Text stays in the run folders.
 
+## `rsi probe`
+
+```bash
+uv run rsi probe <run-id> [--mlflow-url URL]      # or a run folder
+```
+
+Splits a `write_miss` into its two causes, without a judge: the fact was never **captured** (not in
+the buffer `memory/buffer.md` nor the archive `memory/archive/*.md`), or it was captured and
+**consolidation** dropped it (not in any concept page). It runs convomem-arena's probe
+(`python -m convomem_arena.vellum_eval.probe`, or the command in `RSI_VELLUM_PROBE`) on each
+(persona, seed) run of the record. That probe reads the build's `.vbundle` snapshot in place, checks
+every `user_facts` and `changing_facts` question with the same `contains_answer` matcher the run
+uses, and writes `probe.json` into that run directory. It needs a convomem-arena that has
+`vellum_eval.probe` (added after 0.1.4).
+
+`rsi probe` pools those files into `probe.json` next to `record.json`, with counts and rates only:
+
+| Field | Meaning |
+|---|---|
+| `capture_rate`, `write_rate` | Share of fact questions whose answer is in the buffer or archive, and in a page |
+| `never_captured`, `lost_in_consolidation` | Fact questions in neither, and in the buffer but in no page |
+| `wrong_never_captured`, `wrong_lost_in_consolidation` | The same, for wrongly answered questions only; their sum is `rsi diagnose`'s `write_miss` when the pages didn't change while questions were asked (the probe reads the build snapshot, `answer_in_memory` the live pages) |
+| `categories`, `per_seed`, `overall` | The fields above per category, per seed and category, and pooled |
+| `counts` | Runs, runs probed, runs without a snapshot (`--no-snapshot`), runs the probe failed on |
+| `sizes` | Buffer entries, archive entries and pages, summed over the probed runs |
+
+The result goes into the run ledger as `<run-id>-probe` (kind `probe`, MLflow experiment
+`vellum-rsi-eval`), so a second probe of the same run updates that entry.
+
 ## The frozen spec: `eval/spec.toml`
 
 | Section | Keys |
