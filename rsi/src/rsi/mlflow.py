@@ -1,18 +1,36 @@
-"""Log a score record to a local MLflow server over its REST API (no MLflow dependency).
+"""Log rsi runs to a local MLflow server over its REST API (no MLflow dependency).
 
 Off unless a tracking URL is given (`--mlflow-url` or `RSI_MLFLOW_URL`); loopback only, like
-Vellum's own tracing. Logging failures never fail an eval: the record on disk is the source.
+Vellum's own tracing. Logging failures never fail a run: the run directory and the ledger
+(`rsi.ledger`) are the source, and `rsi mlflow sync` logs whatever is still pending.
+
+Every MLflow run carries the tag `rsi.run_id`, so logging the same rsi run twice finds the first
+MLflow run instead of making a second one.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import sys
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
 Post = Callable[[str, dict], dict]
+Get = Callable[[str, dict], dict]
+
+EXPERIMENTS = {
+    "eval": "vellum-rsi-eval",
+    "probe": "vellum-rsi-eval",
+    "compare": "vellum-rsi-eval",
+    "gepa": "vellum-rsi-gepa",
+    "optimize": "vellum-rsi-optimize",
+    "train": "vellum-rsi-train",
+    "eval-model": "vellum-rsi-train",
+}
+RUN_ID_TAG = "rsi.run_id"
 
 
 def _post(url: str, body: dict) -> dict:
@@ -23,9 +41,47 @@ def _post(url: str, body: dict) -> dict:
         return json.loads(resp.read() or b"{}")
 
 
+def _get(url: str, query: dict) -> dict:
+    with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(query)}", timeout=10) as resp:
+        return json.loads(resp.read() or b"{}")
+
+
+def default_url() -> str | None:
+    return os.environ.get("RSI_MLFLOW_URL") or None
+
+
 def is_loopback(url: str) -> bool:
     host = urllib.parse.urlparse(url).hostname or ""
     return host in {"127.0.0.1", "localhost", "::1"}
+
+
+def _api(base_url: str) -> str:
+    if not is_loopback(base_url):
+        raise ValueError(f"MLflow URL must be loopback, got {base_url}")
+    return base_url.rstrip("/") + "/api/2.0/mlflow"
+
+
+def experiment_id(api: str, name: str, post: Post, get: Get) -> str:
+    """The id of experiment `name`, created when missing. `get-by-name` is a GET (MLflow REST)."""
+    try:
+        return get(f"{api}/experiments/get-by-name", {"experiment_name": name})["experiment"][
+            "experiment_id"
+        ]
+    except Exception:  # noqa: BLE001 - missing: create it
+        return post(f"{api}/experiments/create", {"name": name})["experiment_id"]
+
+
+def find_run(api: str, exp_id: str, rsi_run_id: str, post: Post) -> str | None:
+    found = post(
+        f"{api}/runs/search",
+        {
+            "experiment_ids": [exp_id],
+            "filter": f"tags.`{RUN_ID_TAG}` = '{rsi_run_id}'",
+            "max_results": 1,
+        },
+    )
+    runs = found.get("runs") or []
+    return runs[0]["info"]["run_id"] if runs else None
 
 
 def log_run(
@@ -35,55 +91,68 @@ def log_run(
     params: dict[str, object],
     metrics: dict[str, float | None],
     post: Post = _post,
+    get: Get = _get,
+    tags: dict[str, str] | None = None,
+    strict: bool = False,
 ) -> str | None:
-    """Create one finished MLflow run with `params` and `metrics`; its id, or None on failure."""
-    if not is_loopback(base_url):
-        raise ValueError(f"MLflow URL must be loopback, got {base_url}")
-    api = base_url.rstrip("/") + "/api/2.0/mlflow"
+    """Create one finished MLflow run (or find the one already logged); its id, or None."""
     try:
-        try:
-            exp = post(f"{api}/experiments/create", {"name": experiment})
-            exp_id = exp["experiment_id"]
-        except Exception:  # noqa: BLE001 - it already exists
-            got = post(f"{api}/experiments/get-by-name", {"experiment_name": experiment})
-            exp_id = got["experiment"]["experiment_id"]
+        api = _api(base_url)
+        exp_id = experiment_id(api, experiment, post, get)
         now = int(time.time() * 1000)
-        run = post(
-            f"{api}/runs/create",
-            {"experiment_id": exp_id, "start_time": now, "run_name": run_name},
-        )
-        run_id = run["run"]["info"]["run_id"]
+        # A run found by its tag may be half-logged (created, then log-batch failed), so the batch
+        # and the FINISHED update are always (re)sent; identical params are accepted again.
+        run_id = find_run(api, exp_id, run_name, post)
+        if not run_id:
+            all_tags = {RUN_ID_TAG: run_name, **(tags or {})}
+            run = post(
+                f"{api}/runs/create",
+                {
+                    "experiment_id": exp_id,
+                    "start_time": now,
+                    "run_name": run_name,
+                    "tags": [{"key": k, "value": str(v)} for k, v in all_tags.items()],
+                },
+            )
+            run_id = run["run"]["info"]["run_id"]
         post(
             f"{api}/runs/log-batch",
             {
                 "run_id": run_id,
-                "params": [{"key": k, "value": str(v)} for k, v in params.items()],
+                "params": [{"key": k, "value": str(v)[:500]} for k, v in params.items()],
                 "metrics": [
                     {"key": k, "value": float(v), "timestamp": now, "step": 0}
                     for k, v in metrics.items()
-                    if v is not None
+                    if isinstance(v, (int, float)) and not isinstance(v, bool)
                 ],
             },
         )
         post(f"{api}/runs/update", {"run_id": run_id, "status": "FINISHED", "end_time": now})
         return run_id
     except Exception as err:  # noqa: BLE001 - logging is best effort
-        print(f"warning: MLflow logging failed: {err}")
+        if strict:
+            raise
+        print(f"warning: MLflow logging failed: {err}", file=sys.stderr)
         return None
 
 
-def log_record(
-    record: dict, base_url: str, experiment: str = "vellum-rsi-eval", post: Post = _post
-) -> str | None:
-    """Create one MLflow run for `record` (params, per-category metrics); return its id."""
-    params = {
-        "candidate": record["candidate"],
-        "parent": record.get("parent") or "",
-        "spec_hash": record["spec_hash"],
-        "split": record["split"],
-        "git_sha": record["git_sha"],
-    }
-    metrics = {"overall_accuracy": record.get("overall", {}).get("accuracy")}
-    for cat, row in record.get("categories", {}).items():
-        metrics[f"{cat}_accuracy"] = row["accuracy"]
-    return log_run(base_url, experiment, record["run_id"], params, metrics, post)
+def entry_logger(base_url: str, post: Post = _post, get: Get = _get):
+    """A `ledger.Logger`: logs a ledger entry as one MLflow run, tagged with its run directory."""
+
+    def log(line: dict) -> str | None:
+        return log_run(
+            base_url,
+            EXPERIMENTS.get(line.get("kind", ""), "vellum-rsi"),
+            line["run_id"],
+            line.get("params") or {},
+            line.get("metrics") or {},
+            post=post,
+            get=get,
+            tags={
+                "rsi.kind": line.get("kind", ""),
+                "rsi.phase": line.get("phase") or "",
+                "rsi.run_dir": line.get("run_dir", ""),
+            },
+        )
+
+    return log

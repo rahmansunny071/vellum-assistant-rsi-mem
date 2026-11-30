@@ -10,7 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
-from rsi import baseline, gitstate, mlflow, paths
+from rsi import baseline, gitstate, ledger, mlflow, paths
 from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
@@ -51,6 +51,12 @@ def resolve_personas(spec: Spec, runner: Runner) -> list[str]:
             f"spec asks for {spec.personas} personas, the {spec.split} split has {len(available)}"
         )
     return available[: spec.personas]
+
+
+def _logger(url: str | None) -> ledger.Logger | None:
+    """MLflow logger for the ledger, from `--mlflow-url` or `RSI_MLFLOW_URL`; None when unset."""
+    url = url or mlflow.default_url()
+    return mlflow.entry_logger(url) if url else None
 
 
 def new_run_id() -> str:
@@ -247,7 +253,59 @@ def build_parser() -> argparse.ArgumentParser:
     bset = bsub.add_parser("set")
     bset.add_argument("record", help="record.json to make the baseline")
     bsub.add_parser("rollback")
+    m = sub.add_parser("mlflow", help="MLflow logging from the run ledger")
+    msub = m.add_subparsers(dest="action", required=True)
+    ms = msub.add_parser("sync", help="log every run still pending in the ledger")
+    ms.add_argument("--mlflow-url", help="loopback MLflow server (default: RSI_MLFLOW_URL)")
+    ms.add_argument(
+        "--backfill", action="store_true", help="first add runs/*/record.json the ledger lacks"
+    )
+    x = sub.add_parser("export", help="write every ledger run to runs.csv")
+    x.add_argument("--out", help="folder (default: ~/.vellum-rsi/exports/<date>)")
+    bk = sub.add_parser("backup", help="back up the MLflow database, the ledger and the runs")
+    bk.add_argument("--out", help="folder (default: ~/.vellum-rsi/backups/<date>)")
+    bk.add_argument(
+        "--mlflow-db", help="MLflow SQLite file (default: ~/.vellum-rsi/mlflow/mlflow.db)"
+    )
+    bk.add_argument(
+        "--with-artifacts",
+        action="store_true",
+        help="also copy ~/.vellum-rsi/mlflow/mlartifacts",
+    )
     return p
+
+
+def _mlflow(args: argparse.Namespace) -> int:
+    url = args.mlflow_url or mlflow.default_url()
+    if not url:
+        print("rsi: no MLflow URL (pass --mlflow-url or set RSI_MLFLOW_URL)", file=sys.stderr)
+        return 2
+    if not mlflow.is_loopback(url):
+        print(f"rsi: MLflow URL must be loopback, got {url}", file=sys.stderr)
+        return 2
+    added = ledger.backfill() if args.backfill else 0
+    counts = ledger.sync(mlflow.entry_logger(url))
+    print(json.dumps({"backfilled": added, **counts}))
+    return 0 if counts["failed"] == 0 else 1
+
+
+def _export(args: argparse.Namespace) -> int:
+    out = Path(args.out) if args.out else paths.rsi_home() / "exports" / time.strftime("%Y%m%d")
+    path = ledger.export_csv(out)
+    print(f"export: {path}")
+    return 0
+
+
+def _backup(args: argparse.Namespace) -> int:
+    out = Path(args.out) if args.out else paths.rsi_home() / "backups" / time.strftime("%Y%m%d")
+    extra = [paths.rsi_home() / "mlflow" / "mlartifacts"] if args.with_artifacts else []
+    done = ledger.backup(
+        out,
+        mlflow_db=Path(args.mlflow_db).expanduser() if args.mlflow_db else None,
+        extra_dirs=extra,
+    )
+    print(json.dumps(done, indent=1))
+    return 0
 
 
 def _compare(args: argparse.Namespace) -> int:
@@ -258,6 +316,20 @@ def _compare(args: argparse.Namespace) -> int:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     print(json.dumps(verdict.to_dict(), indent=1) if args.json else format_verdict(verdict))
+    detail = verdict.to_dict()
+    line = ledger.entry(
+        "compare",
+        f"compare-{new_run_id()}",
+        Path(args.candidate).parent,
+        params={
+            "decision": verdict.decision,
+            "target": args.target,
+            "baseline": str(base_path),
+            "candidate": str(args.candidate),
+        },
+        metrics=ledger.flat_metrics({k: v for k, v in detail.items() if k != "decision"}),
+    )
+    ledger.track(line, _logger(getattr(args, "mlflow_url", None)))
     return 0 if verdict.decision == "PROMOTE" else 1
 
 
@@ -317,6 +389,12 @@ def _train(args: argparse.Namespace) -> int:
         print(f"rsi: {args.kind} training failed (exit {err.returncode})", file=sys.stderr)
         return 2
     print(f"adapter: {adapter}")
+    params = {"kind": args.kind, "base": args.base, "export": str(export)}
+    params["categories"] = getattr(args, "categories", None) or getattr(args, "category", None)
+    line = ledger.entry(
+        "train", f"train-{Path(adapter).name}-{new_run_id()}", Path(adapter), params=params
+    )
+    ledger.track(line, _logger(getattr(args, "mlflow_url", None)))
     return 0
 
 
@@ -345,6 +423,15 @@ def _eval_model(args: argparse.Namespace) -> int:
     out.mkdir(parents=True, exist_ok=True)
     (out / "comparison.json").write_text(json.dumps(result, indent=1))
     print(json.dumps(result, indent=1))
+    params = {"base": args.base, "adapter": args.adapter, "judge_model": args.judge_model}
+    line = ledger.entry(
+        "eval-model",
+        f"eval-model-{name}-{new_run_id()}",
+        out,
+        params=params,
+        metrics=ledger.flat_metrics(result),
+    )
+    ledger.track(line, _logger(getattr(args, "mlflow_url", None)))
     return 0
 
 
@@ -407,16 +494,14 @@ def _optimize(args: argparse.Namespace) -> int:
         return 2
     print(json.dumps(summary, indent=1))
     print(f"candidates: {workdir / 'candidates'}")
-    if args.mlflow_url:
-        from rsi.mlflow import log_run
-
-        log_run(
-            args.mlflow_url,
-            "vellum-rsi-optimize",
-            run_id,
-            {"surface": "retrieval-config", "method": args.method, "spec_hash": spec.hash()},
-            {"seed_score": summary["seed_score"], "best_score": summary["best_score"]},
-        )
+    line = ledger.entry(
+        "optimize",
+        run_id,
+        workdir,
+        params={"surface": "retrieval-config", "method": args.method, "spec_hash": spec.hash()},
+        metrics={"seed_score": summary["seed_score"], "best_score": summary["best_score"]},
+    )
+    ledger.track(line, _logger(args.mlflow_url))
     return 0
 
 
@@ -455,16 +540,14 @@ def _gepa(args: argparse.Namespace) -> int:
         return 2
     print(json.dumps(summary, indent=1))
     print(f"candidates: {workdir / 'candidates'}")
-    if args.mlflow_url:
-        from rsi.mlflow import log_run
-
-        log_run(
-            args.mlflow_url,
-            "vellum-rsi-gepa",
-            run_id,
-            {"surface": args.surface, "spec_hash": spec.hash(), "budget": args.budget},
-            {"seed_score": summary["seed_score"], "best_score": summary["best_score"]},
-        )
+    line = ledger.entry(
+        "gepa",
+        run_id,
+        workdir,
+        params={"surface": args.surface, "spec_hash": spec.hash(), "budget": args.budget},
+        metrics={"seed_score": summary["seed_score"], "best_score": summary["best_score"]},
+    )
+    ledger.track(line, _logger(args.mlflow_url))
     return 0
 
 
@@ -520,8 +603,7 @@ def main(argv: list[str] | None = None) -> int:
         record = load_record(path)
         print(format_record(record))
         print(f"record: {path}")
-        if args.mlflow_url:
-            mlflow.log_record(record, args.mlflow_url)
+        ledger.track(ledger.record_entry(record, path.parent), _logger(args.mlflow_url))
         return 0
     if args.cmd == "compare":
         return _compare(args)
@@ -545,6 +627,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "baseline":
         return _baseline(args)
+    if args.cmd == "mlflow":
+        return _mlflow(args)
+    if args.cmd == "export":
+        return _export(args)
+    if args.cmd == "backup":
+        return _backup(args)
     return 1
 
 

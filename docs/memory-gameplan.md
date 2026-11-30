@@ -364,20 +364,21 @@ re-logged later.
 |---|---|---|---|
 | Run directory, `~/.vellum-rsi/runs/<run id>/` | `record.json`, `summary.json`, `failures.jsonl`, per-question answers and verdicts, `build.json`, the candidate folder copy, the judge card, the model and adapter manifest, timings and Claude call counts | JSON, JSONL and plain text | yes: plain files |
 | Run ledger, `~/.vellum-rsi/runs.jsonl` | one line per run: run id, kind (eval, gepa, train, probe, replay), phase, spec hash, judge card hash, candidate hash, git SHAs (Vellum, convomem-arena), model per call site, adapter hash, metrics per category and seed, gap closed, status, and whether MLflow logging worked | JSONL, append-only | yes: `jq`, pandas, DuckDB |
-| MLflow tracking store | experiments `vellum-rsi-eval` (runs), `vellum-rsi-train`, `vellum-rsi-gepa` and `vellum-rsi` (turn traces), with params, metrics, tags and the run directory as artifacts | SQLite `~/.vellum-rsi/mlflow/mlflow.db`, artifacts in `~/.vellum-rsi/mlflow/mlartifacts/` | yes: `mlflow ui` or `mlflow.search_runs()` with `sqlite:///` as the tracking URI read the same files with no server running |
-| Exports | `rsi export` writes all runs to `exports/<date>/runs.csv`, plus `runs.parquet` when pyarrow is available (it is in MLflow's own venv), plus a copy of the ledger | CSV, Parquet | yes |
-| Backups | nightly `sqlite3 mlflow.db ".backup ..."`, which is safe while the server runs, plus an rsync of artifacts and runs to `~/.vellum-rsi/backups/` (and Time Machine, if on) | SQLite, files | yes |
+| MLflow tracking store | experiments `vellum-rsi-eval` (runs), `vellum-rsi-train`, `vellum-rsi-gepa` and `vellum-rsi` (turn traces), with params, metrics and tags; the run directory's path is the `rsi.run_dir` tag, and the folder itself stays on disk | SQLite `~/.vellum-rsi/mlflow/mlflow.db`, artifacts in `~/.vellum-rsi/mlflow/mlartifacts/` | yes: `mlflow ui` or `mlflow.search_runs()` with `sqlite:///` as the tracking URI read the same files with no server running |
+| Exports | `rsi export` writes all runs to `exports/<date>/runs.csv` plus a copy of the ledger (Parquet, if wanted, from the CSV in MLflow's own venv, so rsi stays stdlib) | CSV | yes |
+| Backups | `rsi backup`, run nightly: SQLite's online backup of `mlflow.db` (safe while the server runs), plus a copy of the ledger, the runs and optionally the artifacts, to `~/.vellum-rsi/backups/<date>/` (and Time Machine, if on) | SQLite, files | yes |
 
 **How runs get in:**
 
-1. Every `rsi` command (eval, gepa, train, eval-model, probe, compare, and replay through a thin
-   wrapper) writes its run directory and ledger line **first**.
+1. Every `rsi` command that produces a run (eval, gepa, optimize, train, eval-model, compare,
+   and later probe and the call-site runs) writes its run directory and ledger line **first**.
 2. It then logs to MLflow. A failure is noted in the ledger (`mlflow: pending`) and never fails
    the run.
 3. `rsi mlflow sync` re-logs every pending run from its run directory, so a run made while the
    server was down shows up later, and it is idempotent by run id. That also backfills runs
-   recorded before this existed, such as the M4 baseline.
-4. Fix Vellum #42 first: the score record currently gets HTTP 405 from MLflow.
+   recorded before this existed (`--backfill`), such as the M4 baseline.
+4. The HTTP 405 in #42 came from calling MLflow's `experiments/get-by-name` with POST; it is a
+   GET. Fixed with the ledger (#51).
 
 **Privacy:** the run directories hold ConvoMem-derived synthetic text (answers, saves, pages).
 They stay local. They're never committed or uploaded, and MLflow listens on loopback only.
