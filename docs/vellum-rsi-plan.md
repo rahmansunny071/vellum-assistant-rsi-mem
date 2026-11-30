@@ -602,6 +602,27 @@ no retrospective runs (convomem-arena#57). The import path now stops the memory 
 the swap and starts it again after, and reopens the daemon log (#40), so the watchdog is no longer
 needed.
 
+## M4 re-graded with the frozen Opus judge (2026-11-30)
+
+`rsi judge regrade` re-judged the M4 record's saved answers (dev, 3 personas x 2 seeds,
+48 questions) with the frozen judge card (`claude-opus-5-5` through `rsi judge-serve`, card hash
+`0966c592702e89ad`), without rebuilding memory. The card's calibration check passed first:
+0.975 agreement on its 40 frozen items (bar 0.95), 0 judge errors. Aggregates only:
+
+| Category | qwen judge | Opus judge | Agreement (both judged) |
+|---|---|---|---|
+| abstention | 0.92 | 0.92 | 1.00 (12 / 12) |
+| changing_facts | 0.67 | 0.67 | 1.00 (12 / 12) |
+| preferences | 0.25 | 0.17 | 0.92 (11 / 12) |
+| user_facts | 0.58 | 0.50 | 0.92 (11 / 12) |
+| **overall** | **0.60** | **0.56** | **0.96 (46 / 48)** |
+
+Both disagreements go the same way: the local judge called the reply right and Opus called it
+wrong. The local judge was slightly lenient, and it was also the answering model, so the
+judge-equals-answerer confound was small on this run. From spec v2 on, every reported number uses
+the Opus card, and the M4 baseline to compare against is 0.56. (The M4 run also predates the
+per-persona vector index reset of convomem-arena#59.)
+
 ## Decisions (2026-11-15)
 
 - **Model access: Claude Code only.** Every call site, including automated eval and
