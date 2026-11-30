@@ -447,9 +447,17 @@ describe("helpers", () => {
       setOption: "opus",
       served: "opus",
     });
-    expect(modelPin("claude-opus-5-5", info)).toEqual({
+    // The session is on the requested family, or on an alias that can't be checked.
+    expect(modelPin("claude-sonnet-5-5", info)).toEqual({
+      served: "claude-sonnet-5-5",
+    });
+    expect(modelPin("claude-opus-5-5", { ...info, model: "default" })).toEqual({
       served: "claude-opus-5-5",
     });
+    // The adapter moved the session to another family (ANTHROPIC_MODEL or user settings).
+    expect(() => modelPin("claude-opus-5-5", info)).toThrow(
+      /switched the session to "sonnet"/,
+    );
     expect(() => modelPin("gpt-5", info)).toThrow(
       ClaudeCodeModelUnavailableError,
     );

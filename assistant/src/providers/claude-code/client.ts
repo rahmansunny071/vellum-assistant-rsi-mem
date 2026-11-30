@@ -133,7 +133,7 @@ export function parseJsonObject(text: string): Record<string, unknown> | null {
 
 type ToolMode =
   | { kind: "forced"; tool: ForcedTool }
-  | { kind: "open"; tools: ForcedTool[] }
+  | { kind: "open"; tools: ForcedTool[]; mustCall: boolean }
   | null;
 
 function toolMode(options?: SendMessageOptions): ToolMode {
@@ -147,10 +147,16 @@ function toolMode(options?: SendMessageOptions): ToolMode {
     choice?.type === "tool"
       ? tools.find((t) => t.name === choice.name)
       : undefined;
-  return named ? { kind: "forced", tool: named } : { kind: "open", tools };
+  if (named) {
+    return { kind: "forced", tool: named };
+  }
+  return { kind: "open", tools, mustCall: choice?.type === "any" };
 }
 
-export function openToolInstruction(tools: ForcedTool[]): string {
+export function openToolInstruction(
+  tools: ForcedTool[],
+  mustCall = false,
+): string {
   const list = tools.map((t) => ({
     name: t.name,
     description: t.description,
@@ -161,7 +167,10 @@ export function openToolInstruction(tools: ForcedTool[]): string {
     `with no prose and no code fences, of the form ` +
     `{"text": "<your reply to the user, or empty>", "tool_calls": ` +
     `[{"name": "<tool name>", "input": {<arguments matching its input_schema>}}]}. ` +
-    `Use an empty "tool_calls" list when you call no tool. Tool results come ` +
+    (mustCall
+      ? `You must call at least one tool. `
+      : `Use an empty "tool_calls" list when you call no tool. `) +
+    `Tool results come ` +
     `back in the next message as [tool result for <call id>: ...].\n` +
     `Tools:\n${JSON.stringify(list)}`
   );
@@ -254,7 +263,7 @@ export class ClaudeCodeProvider implements Provider {
       (mode?.kind === "forced"
         ? forcedToolInstruction(mode.tool)
         : mode?.kind === "open"
-          ? openToolInstruction(mode.tools)
+          ? openToolInstruction(mode.tools, mode.mustCall)
           : "");
 
     const result = await this.runtime().runTurn({

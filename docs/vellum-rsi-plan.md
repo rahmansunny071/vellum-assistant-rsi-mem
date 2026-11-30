@@ -75,8 +75,11 @@ comes back as text. Claude Code's own tools and settings stay off, and each requ
 stateless ACP session. This needs no MCP bridge, no ACP session per conversation and no
 mapping of Claude Code tool notifications, at the cost of prompted (not native) tool calling. A
 full model ID such as `claude-sonnet-5-5` is pinned through the session meta and accepted when
-the adapter serves its family; a model the adapter doesn't serve fails the call, and the served
-model is in `rawResponse.servedModel`. This is M5's state now: every call site can run on
+the adapter serves its family. A model the adapter doesn't serve fails the call, and so does a
+session the adapter moved to another family (`ANTHROPIC_MODEL` or a model in Claude Code's own
+settings, which the adapter reads despite `settingSources: []`). `rawResponse.servedModel` is the
+pinned ID after that check, not a value Claude Code reports; the adapter's own option is in
+`rawResponse.adapterModel`. This is M5's state now: every call site can run on
 `claude-code`.
 
 The MCP design below was the earlier recommendation and is kept for reference.

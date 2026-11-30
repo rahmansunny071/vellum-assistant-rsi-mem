@@ -125,7 +125,7 @@ export class TurnRouter implements Client {
   }
 
   async requestPermission(): Promise<RequestPermissionResponse> {
-    log.warn("Refusing an ACP permission request on the text-only provider");
+    log.warn("Refusing an ACP permission request: Claude Code tools are off");
     return { outcome: { outcome: "cancelled" } };
   }
 }
@@ -222,10 +222,12 @@ function selectValues(
 }
 
 export class ClaudeCodeModelUnavailableError extends Error {
-  constructor(requested: string, available: string[]) {
+  constructor(requested: string, available: string[], reason?: string) {
     super(
       `Claude Code does not serve the model "${requested}" ` +
-        `(the adapter offers: ${available.join(", ") || "none"}).`,
+        (reason
+          ? `(${reason}).`
+          : `(the adapter offers: ${available.join(", ") || "none"}).`),
     );
     this.name = "ClaudeCodeModelUnavailableError";
   }
@@ -259,6 +261,21 @@ export function modelPin(
   }
   const family = /^claude-(opus|sonnet|haiku)-/.exec(requested)?.[1];
   if (family && values.some((v) => v === family || v.startsWith(family))) {
+    // The adapter can switch the session to `ANTHROPIC_MODEL` or the user's
+    // settings model after creating it; its current option then names that
+    // model's alias. `default` and other non-family values can't be checked.
+    const current = info.model ?? "";
+    const other = ["opus", "sonnet", "haiku"].find(
+      (f) => f !== family && current.startsWith(f),
+    );
+    if (other) {
+      throw new ClaudeCodeModelUnavailableError(
+        requested,
+        values,
+        `the adapter switched the session to "${current}"; unset ANTHROPIC_MODEL ` +
+          `or the model in Claude Code's settings`,
+      );
+    }
     return { served: requested };
   }
   throw new ClaudeCodeModelUnavailableError(requested, values);
