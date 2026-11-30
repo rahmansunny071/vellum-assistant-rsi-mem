@@ -794,7 +794,11 @@ def _smoke(args: argparse.Namespace) -> int:
     """One persona, one seed, every call site on one profile: counts, rates and times."""
     try:
         spec = dataclasses.replace(load_spec(args.spec), personas=1, persona_list=[])
+        if spec.split != "dev":
+            raise SpecError(f"rsi smoke runs on the dev split only, the spec says {spec.split}")
         seed = args.seed if args.seed is not None else spec.seeds[0]
+        if seed not in spec.seeds:
+            raise SpecError(f"seed {seed} is not in the spec's {spec.seeds}")
         spec = dataclasses.replace(spec, seeds=[seed])
         cand = smoke_mod.smoke_candidate(args.profile)
         args.no_snapshot_cache = True

@@ -109,3 +109,11 @@ def test_summary_flags_no_pages_as_stalled(tmp_path):
     s = smoke.summarize(root, "small", {"run_id": "r"}, None)
     assert s["stalled"] and s["capture_rate"] is None
     assert smoke.metrics(s)["stalled"] == 1.0
+
+
+def test_smoke_refuses_the_test_split_and_unknown_seeds(repo, monkeypatch):
+    spec = repo / "rsi/eval/spec.toml"
+    base = ["smoke", "--profile", "small", "--instance", "x", "--source", "/src"]
+    assert cli.main([*base, "--spec", str(spec), "--seed", "7"]) == 2
+    spec.write_text(spec.read_text().replace('split = "dev"', 'split = "test"'))
+    assert cli.main([*base, "--spec", str(spec)]) == 2
