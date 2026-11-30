@@ -142,7 +142,7 @@ def _probe(args) -> int:
         return 2
     try:
         summary = probe_mod.probe(run_root)
-    except RuntimeError as err:
+    except (RuntimeError, OSError) as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     print(probe_mod.format_probe(summary))

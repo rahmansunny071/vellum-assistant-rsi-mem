@@ -347,7 +347,7 @@ uses, and writes `probe.json` into that run directory. It needs a convomem-arena
 |---|---|
 | `capture_rate`, `write_rate` | Share of fact questions whose answer is in the buffer or archive, and in a page |
 | `never_captured`, `lost_in_consolidation` | Fact questions in neither, and in the buffer but in no page |
-| `wrong_never_captured`, `wrong_lost_in_consolidation` | The same, for wrongly answered questions only; their sum is `rsi diagnose`'s `write_miss` |
+| `wrong_never_captured`, `wrong_lost_in_consolidation` | The same, for wrongly answered questions only; their sum is `rsi diagnose`'s `write_miss` when the pages didn't change while questions were asked (the probe reads the build snapshot, `answer_in_memory` the live pages) |
 | `categories`, `per_seed`, `overall` | The fields above per category, per seed and category, and pooled |
 | `counts` | Runs, runs probed, runs without a snapshot (`--no-snapshot`), runs the probe failed on |
 | `sizes` | Buffer entries, archive entries and pages, summed over the probed runs |
