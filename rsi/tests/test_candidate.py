@@ -203,10 +203,11 @@ def test_models_overlay_defines_profiles_before_routing(tmp_path):
     c = models_candidate(tmp_path, 'recall = "small"\nmainAgent = "claude-sonnet"')
     args = c.overlay_args()[1::2]
     assert args == [
-        'llm.profiles.claude-sonnet={"provider": "claude-code", "model": "claude-sonnet-5-5"}',
-        'llm.profiles.small={"provider": "ollama", "model": "qwen3:4b"}',
-        'llm.callSites.mainAgent.profile="claude-sonnet"',
-        'llm.callSites.recall.profile="small"',
+        'llm.profiles.rsi-claude-sonnet={"provider": "claude-code", "model": "claude-sonnet-5-5"}',
+        'llm.profiles.rsi-small={"provider": "ollama", "model": "qwen3:4b"}',
+        'llm.callSites.mainAgent={"profile": "rsi-claude-sonnet"}',
+        'llm.activeProfile="rsi-claude-sonnet"',
+        'llm.callSites.recall={"profile": "rsi-small"}',
     ]
     assert c.meta()["models"]["recall"]["model"] == "qwen3:4b"
 

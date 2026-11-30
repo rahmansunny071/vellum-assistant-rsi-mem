@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from rsi.candidate import CALL_SITES, load_candidate
+from rsi.candidate import CALL_SITES, CandidateError, load_profiles
 
 UPPER = {
     "mainAgent": "claude-sonnet",
@@ -60,16 +60,24 @@ def _toml(cid: str, description: str, models: dict[str, str]) -> str:
 
 
 def write_plan(out: Path, force: bool = False) -> list[Path]:
-    """Write one candidate folder per plan entry under `out`; refuse to overwrite unless `force`."""
-    written = []
-    for cid, (description, models) in plan().items():
-        folder = out / cid
-        path = folder / "candidate.toml"
-        text = _toml(cid, description, models)
+    """Write one candidate folder per plan entry under `out`; refuse to overwrite unless `force`.
+
+    Every profile is checked and every existing file compared before anything is written."""
+    known = load_profiles()
+    entries = plan()
+    for cid, (_, models) in entries.items():
+        missing = sorted(set(models.values()) - set(known))
+        if missing:
+            raise CandidateError(f"{cid}: profiles {missing} are not in profiles.toml")
+    texts = {cid: _toml(cid, d, m) for cid, (d, m) in entries.items()}
+    for cid, text in texts.items():
+        path = out / cid / "candidate.toml"
         if path.exists() and path.read_text() != text and not force:
             raise FileExistsError(f"{path} exists and differs (pass --force to replace it)")
+    written = []
+    for cid, text in texts.items():
+        folder = out / cid
         folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-        load_candidate(folder)  # every profile and site must resolve
+        (folder / "candidate.toml").write_text(text)
         written.append(folder)
     return written

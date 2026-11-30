@@ -151,10 +151,15 @@ class Candidate:
         for key, value in self.config.items():
             args += ["--config", f"{key}={json.dumps(value)}"]
         # Profiles first, so a call site never points at a profile the instance doesn't have.
+        # The `rsi-` prefix keeps them apart from the instance's managed profiles.
         for name in sorted(set(self.models.values())):
-            args += ["--config", f"llm.profiles.{name}={json.dumps(self.profiles[name])}"]
+            args += ["--config", f"llm.profiles.rsi-{name}={json.dumps(self.profiles[name])}"]
         for site, name in sorted(self.models.items()):
-            args += ["--config", f"llm.callSites.{site}.profile={json.dumps(name)}"]
+            # The whole entry, so a model or provider pinned on the instance can't override it.
+            args += ["--config", f"llm.callSites.{site}={json.dumps({'profile': f'rsi-{name}'})}"]
+            if site == "mainAgent":
+                # The resolver puts `llm.activeProfile` above the call-site profile for mainAgent.
+                args += ["--config", f"llm.activeProfile={json.dumps(f'rsi-{name}')}"]
         return args
 
     def meta(self) -> dict:
