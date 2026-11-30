@@ -43,7 +43,9 @@ Five principles shape everything below. All of them came out of real runs:
    step 5) and wire them with `lanes.py` (`priority`, `sub-add` (it appends to the lane; `order` moves
    issues forward), `block`, `project-add`; `doc-debt add` for doc todos); then the work goes through the
    queue. Findings inside a run keep their routes (step 7, doc-debt, PR questions). Problems in the
-   factory template repo are `lesson` issues.
+   factory template repo are `lesson` issues. **Every issue you file or refine says why, what and when
+   it's done:** a `### Background / problem`, a `### What to fix` and an `### Acceptance criteria`
+   section, each with real content (`references/issue-format.md`); `lanes.py spec-check` checks it.
 
 ## Claude Code and Copilot
 
@@ -133,7 +135,8 @@ confirmation.
    - which lane is the **main path** (the smallest chain that makes the thing work end to end). It's `P0`.
 2. **Break each lane into ordered issues.** The order within a lane is the processing order, so dependencies
    come first, then priority. Use **rolling-wave** detail: fully write only the **next one or two issues per
-   lane**; later ones are short stubs that get detailed when they come close. Polish and hardening go in a
+   lane**; later ones are short stubs that get detailed when they come close (a stub still has the three
+   required sections, a few lines each). Polish and hardening go in a
    low-priority lane (or carry the `improvement` label at the end of their lane).
 3. **Show the plan as a lane table:** lane, priority, lane dependencies, then its issues in order (slug,
    title, one-line goal, size S/M, risk tier, issue-level dependencies across lanes). Point out which lanes
@@ -141,15 +144,17 @@ confirmation.
 4. **Get one confirmation** ("create these N lanes and M issues?"). Issues are visible to others, so ask
    the maintainer in the session here.
 5. **Create, in this order:**
-   - the lane issues (label `lane`, its `P` label, body: goal, scope, the ordered list, lane dependencies);
+   - the lane issues (label `lane`, its `P` label, body in the lane format of `references/issue-format.md`:
+     background, what to fix, acceptance criteria, the ordered list, lane dependencies, out of scope);
    - the issue bodies (several: spawn "Issue writers" on the builder model in parallel; one or two: write
-     them yourself),
+     them yourself), each passing `lanes.py spec-check --body-file <draft>` before it's created,
      created in dependency order, replacing `{{slug}}` with real `#N`;
    - then wire it with `scripts/lanes.py`: `priority` on every issue, `sub-add <lane> <issues in order>`,
      `block <issue> --by <issue>` for every dependency (lane-level ones on the lane issue), and
      `project-add … --project <N>` if the repo has a factory Project board (see `CLAUDE.md` or `gh project
      list`).
-   Check with `queue.py` that the lanes, order and dependencies come out as agreed.
+   Check with `queue.py` that the lanes, order and dependencies come out as agreed, and that no issue is
+   marked `needs spec`.
 6. **Documentation todos** that come up while planning (a stale README section, a missing docstring) go
    under the tracking issue with `lanes.py doc-debt add --title … --body-file …`, not as loose issues or
    lane issues. A doc change that a planned issue makes necessary belongs in that issue's acceptance
@@ -188,6 +193,15 @@ Create a worktree on a **`local/issue-N`** branch: `git worktree add ../<repo>-i
 origin/main`. The `local/` prefix keeps the GitHub Actions factory (which reviews `factory/issue-*`
 branches) from also reviewing skill PRs. Pass subagents **absolute paths**. Set `factory:designing`. Log
 each step with `runlog.py add`.
+
+**0. Spec check.** Run `lanes.py spec-check N`. If it fails (`queue.py` showed `needs spec`: a stub that
+became current, an issue opened by hand), **refine the issue first**: rewrite its body in the format of
+`references/issue-format.md` from what GitHub and the repo hold (the lane, linked PRs and issues, docs,
+the code), checking each claim against the code, then `gh issue edit N --body-file <file>` and check
+again. Refining edits the issue's text only: it needs no confirmation, and it keeps everything the body
+already said. If the problem or the acceptance criteria can't be established from what's recorded,
+**flag and continue** with the question on the issue (the options and your recommendation) instead of
+planning a guess. A stub that passes but is still thin gets the full quality bar the same way.
 
 **1. Plan (builder, phase 1).** Run `lanes.py doc-debt list` and paste the open doc todos into the
 brief's ride-along slot. Spawn the builder (in Copilot, in the background) with the "Builder" brief, phase
@@ -233,7 +247,8 @@ persist, flag and continue.
 and continue**. Otherwise go on.
 
 **7. Improvements.** Write **one** `improvement` issue yourself listing the non-blocking findings (with
-links to their review threads), `Depends on #N`, labelled `improvement`. Then resolve those threads with a
+links to their review threads), `Depends on #N`, labelled `improvement`, in the three-section format
+(`references/issue-format.md` → the `improvement` paragraph). Then resolve those threads with a
 reply pointing at the issue. Never make a main-path issue depend on it. **`doc-debt` findings don't go in
 it:** file each as a sub-issue of the tracking issue (`lanes.py doc-debt add --title … --body-file …`,
 body: which doc, what's wrong, the fix, a link to the thread), then resolve its thread with a reply
@@ -387,7 +402,8 @@ keeps real data out of the body and asks the maintainer once); don't file it by 
 
 ## Reference files
 
-- `references/issue-format.md`: the Factory-task issue body and its quality bar.
+- `references/issue-format.md`: the three required sections, the Factory-task issue body, refining an
+  issue, and the quality bar.
 - `references/briefs.md`: prompts for every subagent, the builder's follow-up messages, and the Handoff
   format.
 - `references/gates.md`: merge gates (including all threads resolved), bounded CI waits, posting and
@@ -395,7 +411,8 @@ keeps real data out of the body and asks the maintainer once); don't file it by 
 - `scripts/queue.py`: the lane-aware queue (each lane's current issue and state, "Work now" for
   `--lanes N`, PRs waiting for you to merge, issues outside lanes; the doc-debt tracking issue is left out).
 - `scripts/lanes.py`: create and maintain lanes with native GitHub features (`sub-add`, `order`, `block`,
-  `priority`, `project-add`, `show`), and the documentation tech-debt issue (`doc-debt find|add|list`).
+  `priority`, `project-add`, `show`), the documentation tech-debt issue (`doc-debt find|add|list`), and
+  `spec-check` (an issue's three required sections).
 - `scripts/runlog.py`: the run log (`add`, `status`, `summary`).
 - `scripts/merge_hook.py`: the Copilot opt-in that lets the skill merge, a `permissionRequest` hook that
   approves only the merge command. Inert until the maintainer adds the hook (README → "Letting the factory

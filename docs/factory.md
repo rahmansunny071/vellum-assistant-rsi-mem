@@ -5,7 +5,7 @@ issue-driven agent factory. Work is planned as **lanes** (parent issues labelled
 `P3`) whose sub-issues are built in order. Each issue gets a plan, a branch `local/issue-N`, a PR with
 a `## Handoff` section, and a fresh reviewer, then the maintainer merges.
 
-## What was added (skill-only adoption, amplifactory v0.17.0)
+## What was added (skill-only adoption, amplifactory v0.17.0, now on v0.18.0)
 
 amplifactory is a Copier template for Python projects. This repo is a Bun + TypeScript monorepo, so the
 template's Python files (`pyproject.toml`, a package, `tests/`, a Python `ci.yml`) don't fit, and only
@@ -22,6 +22,11 @@ the factory itself was copied in from the `v0.17.0` release tag:
 | `scripts/check-generic-examples.ts` | Skips the four factory skill folders: they are vendored byte for byte, so a line can't be edited or suppressed there (the next sync would refuse a changed folder). |
 
 Nothing in the assistant, gateway, clients or workflows changed.
+
+Updates come from the `sync-root-factory` skill, which syncs the skill folders from the next release
+tag; `CLAUDE.md` and the issue form are ported by hand. v0.18.0 adds the rule that every issue an
+agent files or refines has `### Background / problem`, `### What to fix` and `### Acceptance criteria`
+sections, checked by `python3 .claude/skills/factory/scripts/lanes.py spec-check`.
 
 ## How checks gate merges
 

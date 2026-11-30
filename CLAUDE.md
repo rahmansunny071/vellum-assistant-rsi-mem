@@ -126,6 +126,12 @@ green (except the documented `test.todo` pattern for unfixed bugs in `AGENTS.md`
   Python subproject, never in the Bun workspace.
 - Never touch `.github/workflows/` unless the approved design says so explicitly. Such changes go in a
   PR of their own.
+- Every issue an agent files or refines (lanes, stubs, `improvement` issues, doc todos, lessons) has
+  `### Background / problem`, `### What to fix` and `### Acceptance criteria` sections with real
+  content: why it's needed with the evidence, what should be true when it's done, and checkable
+  criteria (`.claude/skills/factory/references/issue-format.md`). Check with
+  `python3 .claude/skills/factory/scripts/lanes.py spec-check`; refine an issue that fails before
+  planning it.
 - Every code change ships its docs in the same PR: new docs for new behaviour, and updates to any doc it
   makes wrong or stale (`docs/vellum-rsi-plan.md`, `ARCHITECTURE.md`, domain docs, `.factory/designs/`).
   Docs that disagree with the PR's code break this rule, so they're a blocker even in `mvp`. Mismatches

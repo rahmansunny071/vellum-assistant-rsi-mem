@@ -11,7 +11,12 @@ improvise them. Stdlib only; uses `gh`.
     python3 .claude/skills/factory/scripts/lanes.py priority 4 P0         # exactly one P label
     python3 .claude/skills/factory/scripts/lanes.py project-add 40 4 6 --project 3   # + Priority
     python3 .claude/skills/factory/scripts/lanes.py show 40               # the lane's order
+    python3 .claude/skills/factory/scripts/lanes.py spec-check 4 6        # the three sections
+    python3 .claude/skills/factory/scripts/lanes.py spec-check --body-file f.md
     python3 .claude/skills/factory/scripts/lanes.py --self-test
+
+`spec-check` exits 1 when an issue lacks a non-empty "Background / problem", "What to fix" or
+"Acceptance criteria" section (`references/issue-format.md`), and names what is missing.
 
 Documentation debt: one open issue titled exactly "Documentation tech-debt" (labels `documentation`,
 `P2`) tracks doc todos as native sub-issues (labels `documentation`, `improvement`, `P2`).
@@ -44,6 +49,50 @@ DOC_DEBT_BODY = (  # the same text bootstrap.sh uses
     " title: the factory skill finds the issue by it.\n"
 )
 _ISSUE_URL = re.compile(r"/issues/(\d+)\s*$")
+
+
+# The three sections every factory issue has (`references/issue-format.md`). The same check is in
+# lanes.py (`spec-check`) and queue.py (`needs spec`); keep them identical.
+REQUIRED_SECTIONS = ("Background / problem", "What to fix", "Acceptance criteria")
+_SECTION_ALIASES = {
+    "background / problem": 0,
+    "background/problem": 0,
+    "background": 0,
+    "problem": 0,
+    "what to fix": 1,
+    "what should be fixed": 1,
+    "acceptance criteria": 2,
+}
+_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+_EMPTY_FILLERS = re.compile(r"<!--.*?-->|_no response_", re.IGNORECASE | re.DOTALL)
+StrList = list[str]  # an alias, so no type hint ends in a double "]"
+
+
+def missing_sections(body: str | None) -> list[str]:
+    """The required sections that `body` lacks or leaves empty, in the canonical order."""
+    found: dict[int, StrList] = {}
+    current: int | None = None
+    level = 0
+    for line in (body or "").splitlines():
+        m = _HEADING.match(line)
+        if m:
+            name = " ".join(m.group(2).strip().rstrip(":").lower().split())
+            if name in _SECTION_ALIASES:
+                current, level = _SECTION_ALIASES[name], len(m.group(1))
+                found.setdefault(current, [])
+                continue
+            if current is not None and len(m.group(1)) <= level:
+                current = None
+            elif current is not None:
+                found[current].append(line)  # a sub-heading inside a section is content
+            continue
+        if current is not None:
+            found[current].append(line)
+    return [
+        name
+        for i, name in enumerate(REQUIRED_SECTIONS)
+        if not _EMPTY_FILLERS.sub("", "\n".join(found.get(i, []))).strip()
+    ]
 
 
 def _gh(*args: str) -> str:
@@ -284,8 +333,20 @@ def doc_debt_find(r: str, create: bool = True) -> int | None:
     return n
 
 
+def spec_report(label: str, body: str | None) -> bool:
+    """Print one `spec-check` line; True when nothing is missing."""
+    missing = missing_sections(body)
+    print(f"{label}: ok" if not missing else f"{label}: missing {', '.join(missing)}")
+    return not missing
+
+
 def doc_debt_add(r: str, title: str | None, body_file: str | None, existing: int | None) -> int:
     """File a doc todo (or label an existing issue as one) and link it under the tracking issue."""
+    if body_file is not None:
+        with open(body_file, encoding="utf-8") as f:
+            missing = missing_sections(f.read())
+        if missing:
+            raise SystemExit(f"{body_file}: missing {', '.join(missing)} (issue-format.md)")
     parent = doc_debt_find(r)
     assert parent is not None
     ensure_labels(r, DOC_TODO_LABELS)
@@ -392,6 +453,17 @@ def _self_test() -> None:
     assert pick_tracking([iss(43, title="documentation tech-debt")]) is None
     assert issue_number_from_url("https://github.com/o/r/issues/44\n") == 44
     assert DOC_TODO_LABELS == ("documentation", "improvement", "P2")
+    full = "### Background / problem\nwhy\n\n### What to fix\nwhat\n\n### Acceptance criteria\n- [ ] x\n"
+    assert missing_sections(full) == []
+    assert missing_sections(None) == list(REQUIRED_SECTIONS)
+    assert missing_sections("### Goal\nstub, detailed later\n") == list(REQUIRED_SECTIONS)
+    # GitHub's form filler and HTML comments are not content; a lower heading is the next section
+    form = full.replace("what\n", "_No response_\n").replace("why\n", "<!-- why -->\n")
+    assert missing_sections(form) == ["Background / problem", "What to fix"], form
+    nested = "## Background\n### Detail\nx\n## What to fix:\ny\n## Acceptance Criteria\n- [ ] z\n"
+    assert missing_sections(nested) == []
+    cut = "### Background / problem\n## Other\nnot background\n### What to fix\ny\n"
+    assert missing_sections(cut) == ["Background / problem", "Acceptance criteria"]
     _self_test_sub_add()
     print("lanes.py self-test: ok")
 
@@ -432,6 +504,12 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--body-file", help="body of the new todo: which doc, what's wrong, the fix")
     q = dd.add_parser("list", help="open todos (number and title), for the builder's ride-alongs")
     q.add_argument("--json", action="store_true")
+    p = sub.add_parser(
+        "spec-check",
+        help="check issues have Background / problem, What to fix, Acceptance criteria",
+    )
+    p.add_argument("issues", type=int, nargs="*")
+    p.add_argument("--body-file", action="append", default=[], help="a draft body (repeatable)")
     args = parser.parse_args(argv)
     if args.cmd == "doc-debt" and args.doc_cmd == "add" and args.title and not args.body_file:
         parser.error("doc-debt add --title needs --body-file")
@@ -441,6 +519,19 @@ def main(argv: list[str] | None = None) -> int:
     if not args.cmd:
         parser.print_help()
         return 0
+    if args.cmd == "spec-check":
+        if not args.issues and not args.body_file:
+            parser.error("spec-check needs issue numbers or --body-file")
+        ok = True
+        for path in args.body_file:
+            with open(path, encoding="utf-8") as f:
+                ok = spec_report(path, f.read()) and ok
+        if args.issues:
+            r = repo()
+            for n in args.issues:
+                body = json.loads(_gh("api", f"repos/{r}/issues/{n}")).get("body")
+                ok = spec_report(f"#{n}", body) and ok
+        return 0 if ok else 1
     r = repo()
     if args.cmd == "sub-add":
         sub_add(r, args.lane, args.issues)
