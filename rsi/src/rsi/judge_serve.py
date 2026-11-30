@@ -6,7 +6,10 @@ Code on the maintainer's subscription (no paid API), so this server answers each
 in OpenAI's response shape. Point the judge at `http://127.0.0.1:<port>/v1`.
 
 - Only `claude-opus-5-5` is served: a request naming another model is refused, and so is a reply
-  whose Claude Code JSON output (`modelUsage`) shows that another model answered.
+  whose Claude Code JSON output (`modelUsage`) lacks it or shows another model writing more
+  output (small helper calls may be listed too).
+- `claude` runs with no settings sources, hooks, MCP servers, tools, slash commands, auto-memory
+  or CLAUDE.md files, in an empty directory, so the user's own setup never reaches the judge.
 - Verdicts are cached on disk by (judge card hash, request hash) under
   `~/.vellum-rsi/judge/cache/`, so the same request is never sent twice. Errors are never cached.
 - At most `concurrency` (default 2) `claude` calls run at once; rate-limit replies are retried
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import socket
 import subprocess
@@ -65,6 +69,10 @@ def claude_command(claude: str = "claude") -> list[str]:
         "json",
         "--tools",
         "",
+        "--setting-sources",
+        "",
+        "--settings",
+        '{"disableAllHooks": true}',
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",
@@ -73,8 +81,13 @@ def claude_command(claude: str = "claude") -> list[str]:
     ]
 
 
-def claude_runner(claude: str = "claude", timeout: float = 300) -> Runner:
-    """Run `claude -p` in an empty directory, so no project files or CLAUDE.md are read."""
+# Auto-memory and CLAUDE.md files (the user's too) stay out of the judge's context.
+CLAUDE_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+
+
+def claude_runner(claude: str = "claude", timeout: float = 240) -> Runner:
+    """Run `claude -p` in an empty directory with no settings sources, hooks, auto-memory or
+    CLAUDE.md, so the judge sees only the grading prompt."""
 
     def run(prompt: str) -> dict:
         with tempfile.TemporaryDirectory(prefix="rsi-judge-") as cwd:
@@ -85,6 +98,7 @@ def claude_runner(claude: str = "claude", timeout: float = 300) -> Runner:
                 text=True,
                 timeout=timeout,
                 cwd=cwd,
+                env={**os.environ, **CLAUDE_ENV},
             )
         try:
             return json.loads(proc.stdout)
@@ -103,7 +117,19 @@ def _base_model(name: str) -> str:
 
 
 def served_models(result: dict) -> list[str]:
-    return sorted(_base_model(m) for m in (result.get("modelUsage") or {}))
+    return sorted({_base_model(m) for m in (result.get("modelUsage") or {})})
+
+
+def answered_by_judge(result: dict) -> bool:
+    """The judge model is in `modelUsage` and wrote at least as many output tokens as any other
+    model (Claude Code can list small helper calls there too)."""
+    out: dict[str, int] = {}
+    for name, usage in (result.get("modelUsage") or {}).items():
+        tokens = (usage or {}).get("outputTokens", 0) if isinstance(usage, dict) else 0
+        out[_base_model(name)] = out.get(_base_model(name), 0) + int(tokens or 0)
+    if JUDGE_MODEL not in out:
+        return False
+    return all(t <= out[JUDGE_MODEL] for m, t in out.items() if m != JUDGE_MODEL)
 
 
 def prompt_of(messages: list[dict]) -> str:
@@ -174,7 +200,7 @@ class Judge:
             if result.get("is_error"):
                 raise JudgeError(f"claude reported an error: {str(result.get('result'))[:300]}")
             served = served_models(result)
-            if served != [JUDGE_MODEL]:
+            if not answered_by_judge(result):
                 raise JudgeError(f"expected {JUDGE_MODEL} to answer, Claude Code reports {served}")
             entry = {
                 "text": str(result.get("result") or ""),
@@ -183,7 +209,7 @@ class Judge:
                 "created": int(time.time()),
             }
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
+            tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(entry, sort_keys=True))
             tmp.replace(path)
         return {

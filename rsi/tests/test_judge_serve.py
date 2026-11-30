@@ -26,8 +26,9 @@ REQUEST = {
 }
 
 
-def ok(text="RIGHT", model=JUDGE_MODEL):
-    return {"type": "result", "is_error": False, "result": text, "modelUsage": {model: {}}}
+def ok(text="RIGHT", model=JUDGE_MODEL, **helpers):
+    usage = {model: {"outputTokens": 40}, **{m: {"outputTokens": t} for m, t in helpers.items()}}
+    return {"type": "result", "is_error": False, "result": text, "modelUsage": usage}
 
 
 class FakeRunner:
@@ -77,6 +78,14 @@ def test_other_served_model_is_refused_and_not_cached(tmp_path):
     with pytest.raises(JudgeError, match="Claude Code reports"):
         j.complete(REQUEST)
     assert j.complete(REQUEST)["rsi"]["cached"] is False
+
+
+def test_small_helper_calls_are_recorded_not_refused(tmp_path):
+    j = judge(tmp_path, FakeRunner(ok(**{"claude-haiku-5-5": 5})))
+    assert j.complete(REQUEST)["rsi"]["served_models"] == ["claude-haiku-5-5", JUDGE_MODEL]
+    j = judge(tmp_path / "b", FakeRunner(ok(**{"claude-sonnet-5-5": 400})))
+    with pytest.raises(JudgeError):
+        j.complete(REQUEST)
 
 
 def test_long_context_suffix_counts_as_the_judge_model(tmp_path):
@@ -142,4 +151,5 @@ def test_claude_command_pins_the_model_and_turns_tools_off():
     assert cmd[:2] == ["claude", "-p"]
     assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
     assert cmd[cmd.index("--tools") + 1] == ""
+    assert cmd[cmd.index("--setting-sources") + 1] == ""
     assert "--strict-mcp-config" in cmd and cmd[cmd.index("--output-format") + 1] == "json"

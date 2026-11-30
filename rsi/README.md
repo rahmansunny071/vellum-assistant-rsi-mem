@@ -336,16 +336,21 @@ Serves the frozen judge, Opus 5.5 (`claude-opus-5-5`), as a loopback OpenAI-comp
 convomem-arena's judges can call it: point them at `http://127.0.0.1:8765/v1` (the spec's
 `judge.base_url`). Claude runs only through Claude Code on the maintainer's subscription, never a
 paid API. Each `POST /v1/chat/completions` becomes one call, with the prompt on stdin, run in an
-empty temporary directory:
+empty temporary directory with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and
+`CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, so no settings, hooks, memory or CLAUDE.md file (the user's
+included) reaches the judge:
 
 ```bash
-claude -p --model claude-opus-5-5 --output-format json --tools "" --strict-mcp-config \
+claude -p --model claude-opus-5-5 --output-format json --tools "" --setting-sources "" \
+  --settings '{"disableAllHooks": true}' --strict-mcp-config \
   --disable-slash-commands --no-session-persistence \
   --system-prompt "You are a grader. Follow the grading instructions in the user's message exactly."
 ```
 
-- A request naming another model gets HTTP 400, and a reply whose `modelUsage` shows another model
-  (a `[1m]` suffix is ignored) gets 502, so a mistyped or swapped judge never yields a verdict.
+- A request naming another model gets HTTP 400. A reply whose `modelUsage` lacks
+  `claude-opus-5-5`, or shows another model writing more output tokens, gets 502, so a mistyped or
+  swapped judge never yields a verdict. Small helper calls Claude Code makes are recorded in
+  `served_models`, not refused; a `[1m]` suffix is ignored.
 - Replies are cached under `~/.vellum-rsi/judge/cache/<card hash>/<request hash>.json`. The card
   hash defaults to the sha256 of `rsi/eval/judge-card.toml` ("none" until it exists). Claude Code
   has no temperature flag, so the cache is what makes a re-grade repeat its verdicts. Errors are
