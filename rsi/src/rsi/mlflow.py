@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -98,21 +99,22 @@ def log_run(
     try:
         api = _api(base_url)
         exp_id = experiment_id(api, experiment, post, get)
-        existing = find_run(api, exp_id, run_name, post)
-        if existing:
-            return existing
         now = int(time.time() * 1000)
-        all_tags = {RUN_ID_TAG: run_name, **(tags or {})}
-        run = post(
-            f"{api}/runs/create",
-            {
-                "experiment_id": exp_id,
-                "start_time": now,
-                "run_name": run_name,
-                "tags": [{"key": k, "value": str(v)} for k, v in all_tags.items()],
-            },
-        )
-        run_id = run["run"]["info"]["run_id"]
+        # A run found by its tag may be half-logged (created, then log-batch failed), so the batch
+        # and the FINISHED update are always (re)sent; identical params are accepted again.
+        run_id = find_run(api, exp_id, run_name, post)
+        if not run_id:
+            all_tags = {RUN_ID_TAG: run_name, **(tags or {})}
+            run = post(
+                f"{api}/runs/create",
+                {
+                    "experiment_id": exp_id,
+                    "start_time": now,
+                    "run_name": run_name,
+                    "tags": [{"key": k, "value": str(v)} for k, v in all_tags.items()],
+                },
+            )
+            run_id = run["run"]["info"]["run_id"]
         post(
             f"{api}/runs/log-batch",
             {
@@ -130,7 +132,7 @@ def log_run(
     except Exception as err:  # noqa: BLE001 - logging is best effort
         if strict:
             raise
-        print(f"warning: MLflow logging failed: {err}")
+        print(f"warning: MLflow logging failed: {err}", file=sys.stderr)
         return None
 
 

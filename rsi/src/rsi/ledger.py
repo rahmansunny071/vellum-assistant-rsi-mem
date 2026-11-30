@@ -15,6 +15,7 @@ import csv
 import json
 import shutil
 import sqlite3
+import sys
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -133,7 +134,7 @@ def track(line: dict, logger: Logger | None, home: Path | None = None) -> dict:
     try:
         run_id = logger(line)
     except Exception as err:  # noqa: BLE001 - logging is best effort
-        print(f"warning: MLflow logging failed: {err}")
+        print(f"warning: MLflow logging failed: {err}", file=sys.stderr)
     if run_id:
         update = {"run_id": line["run_id"], "mlflow": "logged", "mlflow_run_id": run_id}
         append(update, home)
@@ -219,7 +220,7 @@ def backup(
     db = mlflow_db or home / "mlflow" / "mlflow.db"
     if db.is_file():
         target = out_dir / "mlflow.db"
-        src = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        src = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
         try:
             dst = sqlite3.connect(target)
             try:

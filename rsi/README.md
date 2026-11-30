@@ -392,8 +392,8 @@ uv run rsi backup [--out DIR] [--mlflow-db FILE] [--with-artifacts]
 - **Without a server**, the MLflow store is still readable: `mlflow ui --backend-store-uri
   sqlite:///$HOME/.vellum-rsi/mlflow/mlflow.db`, or `mlflow.search_runs()` with that tracking URI.
 
-The ledger and the run folders hold ids, hashes and numbers. Answer and memory text stays in the
-run folders, which stay local and are never committed.
+The ledger and MLflow hold ids, hashes and numbers only. Answer and memory text stays in the run
+folders, which stay local and are never committed.
 
 ## Checks
 

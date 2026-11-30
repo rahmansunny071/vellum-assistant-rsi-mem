@@ -391,7 +391,9 @@ def _train(args: argparse.Namespace) -> int:
     print(f"adapter: {adapter}")
     params = {"kind": args.kind, "base": args.base, "export": str(export)}
     params["categories"] = getattr(args, "categories", None) or getattr(args, "category", None)
-    line = ledger.entry("train", f"train-{Path(adapter).name}", Path(adapter), params=params)
+    line = ledger.entry(
+        "train", f"train-{Path(adapter).name}-{new_run_id()}", Path(adapter), params=params
+    )
     ledger.track(line, _logger(getattr(args, "mlflow_url", None)))
     return 0
 
@@ -423,7 +425,11 @@ def _eval_model(args: argparse.Namespace) -> int:
     print(json.dumps(result, indent=1))
     params = {"base": args.base, "adapter": args.adapter, "judge_model": args.judge_model}
     line = ledger.entry(
-        "eval-model", f"eval-model-{name}", out, params=params, metrics=ledger.flat_metrics(result)
+        "eval-model",
+        f"eval-model-{name}-{new_run_id()}",
+        out,
+        params=params,
+        metrics=ledger.flat_metrics(result),
     )
     ledger.track(line, _logger(getattr(args, "mlflow_url", None)))
     return 0

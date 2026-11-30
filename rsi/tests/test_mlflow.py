@@ -75,10 +75,11 @@ def test_missing_experiment_is_created():
     assert fake.experiments == {"e": "1"}
 
 
-def test_same_rsi_run_is_not_logged_twice():
+def test_same_rsi_run_is_not_created_twice():
     fake = FakeMlflow(experiments={"e": "1"}, existing_runs={"r": "m-old"})
     assert log_run("http://127.0.0.1:1", "e", "r", {}, {}, post=fake.post, get=fake.get) == "m-old"
     assert not any(p == "runs/create" for _, p, _ in fake.calls)
+    assert any(p == "runs/log-batch" for _, p, _ in fake.calls)
 
 
 def test_failure_is_best_effort():
@@ -93,3 +94,22 @@ def test_entry_logger_routes_by_kind_and_tags_run_dir():
     assert "vellum-rsi-gepa" in fake.experiments
     create = next(b for m, p, b in fake.calls if p == "runs/create")
     assert {"key": "rsi.run_dir", "value": "/x/g1"} in create["tags"]
+
+
+def test_half_logged_run_is_completed_on_retry():
+    fake = FakeMlflow(experiments={"e": "1"})
+    real_post = fake.post
+    failed = []
+
+    def flaky(url, body):
+        if url.endswith("runs/log-batch") and not failed:
+            failed.append(1)
+            raise OSError("server restarted")
+        return real_post(url, body)
+
+    args = ("http://127.0.0.1:1", "e", "r", {"a": 1}, {"m": 0.5})
+    assert log_run(*args, post=flaky, get=fake.get) is None
+    assert log_run(*args, post=flaky, get=fake.get) == "m-r"
+    assert sum(p == "runs/create" for _, p, _ in fake.calls) == 1
+    assert sum(p == "runs/log-batch" for _, p, _ in fake.calls) == 1
+    assert any(p == "runs/update" for _, p, _ in fake.calls)
