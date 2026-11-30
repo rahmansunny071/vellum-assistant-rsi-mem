@@ -15,3 +15,20 @@ model = "claude-haiku-5-5"    # Haiku 5.5
 # this is the eval instance's current model.
 provider = "ollama"
 model = "qwen3:30b-a3b"
+
+# Small-model candidates for `rsi smoke` (#57). The pick becomes `small` above.
+[qwen3-30b]
+provider = "ollama"
+model = "qwen3:30b-a3b"       # the known-working reference
+
+[qwen3-4b]
+provider = "ollama"
+model = "qwen3:4b-instruct-2507-q4_K_M"
+
+[qwen3-1-7b]
+provider = "ollama"
+model = "qwen3:1.7b"
+
+[gpt-oss-20b]
+provider = "ollama"
+model = "gpt-oss:20b"
