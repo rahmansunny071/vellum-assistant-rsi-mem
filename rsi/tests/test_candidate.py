@@ -151,6 +151,36 @@ def test_runner_passes_clean_bundle_to_vellum_eval(tmp_path, monkeypatch):
     assert argv[-2:] == ["--config", "memory.v3.k=1"]
 
 
+def test_credentials_reach_vellum_eval(tmp_path, monkeypatch):
+    from rsi.runner import VellumEvalRunner
+    from rsi.spec import load_spec
+
+    monkeypatch.setenv("RSI_HOME", str(tmp_path / "home"))
+    bundle = tmp_path / "clean.vbundle"
+    bundle.write_text("x")
+    args = _eval_args(tmp_path, "--clean-bundle", str(bundle), "--credential", "a:b=/f")
+    assert cli.make_runner(args, None).credentials == ["a:b=/f"]
+    token = tmp_path / "home" / "claude-token"
+    token.parent.mkdir()
+    token.write_text("t")
+    assert cli.make_runner(args, None).credentials == [
+        "a:b=/f",
+        f"acp:claude_oauth_token={token}",
+    ]
+    own = _eval_args(tmp_path, "--credential", "acp:claude_oauth_token=/mine")
+    assert cli.credential_args(own) == ["acp:claude_oauth_token=/mine"]
+
+    calls = []
+    monkeypatch.setattr("subprocess.run", lambda args, check: calls.append(args))
+    out = tmp_path / "out"
+    (out / "r1").mkdir(parents=True)
+    (out / "r1" / "summary.json").write_text("{}")
+    r = VellumEvalRunner(source=Path("."), instance="i", command=["ve"], credentials=["a:b=/f"])
+    spec = load_spec(Path(__file__).resolve().parents[1] / "eval" / "spec.toml")
+    r.run(spec, "p.json", 0, out)
+    assert calls[0][-2:] == ["--credential", "a:b=/f"]
+
+
 PROFILES = """
 [claude-sonnet]
 provider = "claude-code"

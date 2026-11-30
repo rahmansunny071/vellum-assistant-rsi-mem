@@ -475,7 +475,8 @@ completions:
   (`tool_choice` on `select_pages`) works unchanged. Open tool use is refused with a clear
   error until M5.
 - Credentials come from the existing ACP spawn path (`acp/claude_oauth_token` in the
-  assistant vault).
+  assistant vault). A snapshot restore wipes it, so `rsi` passes `~/.vellum-rsi/claude-token`
+  to `vellum_eval --credential`, which stores it again after every restore (`rsi/README.md`).
 
 **Live test** on `vellum-rsi-m1` (hatched from the M1 worktree, `--disable-platform`):
 chat stays on `qwen-local` (Ollama), and `memoryV3SelectL2`, `conversationTitle` and

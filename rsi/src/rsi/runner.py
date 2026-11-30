@@ -46,6 +46,9 @@ class VellumEvalRunner:
     command: list[str] = field(default_factory=default_command)
     local_root: Path | None = None
     extra_args: list[str] = field(default_factory=list)
+    credentials: list[str] = field(default_factory=list)
+    """`SERVICE:FIELD=FILE` vault values vellum_eval stores again after every restore. Not part of
+    the cache key: they hold where a secret lives, not what memory is built."""
     cache: SnapshotCache | None = None
     """Stage A cache; None builds memory on every run."""
     write_signature: dict = field(default_factory=dict)
@@ -116,6 +119,7 @@ class VellumEvalRunner:
             *(["--baseline", str(self.clean_bundle)] if self.clean_bundle else []),
             *(["--reuse-snapshot"] if hit else []),
             *self.extra_args,
+            *(a for cred in self.credentials for a in ("--credential", cred)),
         ]
         subprocess.run(args, check=True)
         run_dir = newest_run_dir(out)
