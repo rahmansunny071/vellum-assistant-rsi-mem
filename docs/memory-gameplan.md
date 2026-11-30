@@ -72,12 +72,17 @@ v1 and v2 call sites (`memoryExtraction`, `memoryRetrieval`, `memoryRouter`,
 
 | Call site | Eval instance today (`vellum-rsi-eval`) | Production default (managed profiles, `default-profile-catalog.ts`) | Upper bound (this plan) |
 |---|---|---|---|
-| `mainAgent` | `qwen3:30b-a3b` on Ollama | `balanced`: a hosted flash-class model, thinking on | **Sonnet** |
-| `memoryRetrospective` | `qwen3:30b-a3b` | `cost-optimized`: a cheaper flash-class model | **Sonnet** (capture is the bottleneck) |
-| `memoryV2Consolidation` | `qwen3:30b-a3b` | `balanced` | **Sonnet** |
-| `memoryV3SelectL2` | `qwen3:30b-a3b` (never runs below 10 pages) | `balanced`, low effort | **Haiku** |
-| `recall`, `memoryV2Sweep`, titles, summaries | `qwen3:30b-a3b` | `balanced` / `cost-optimized` | **Haiku** |
-| Judge | `qwen3:30b-a3b` (`rsi/eval/spec.toml`) | n/a | **Opus** |
+| `mainAgent` | `qwen3:30b-a3b` on Ollama | `balanced`: a hosted flash-class model, thinking on | **Sonnet 5.5** (`claude-sonnet-5-5`) |
+| `memoryRetrospective` | `qwen3:30b-a3b` | `cost-optimized`: a cheaper flash-class model | **Sonnet 5.5** (capture is the bottleneck) |
+| `memoryV2Consolidation` | `qwen3:30b-a3b` | `balanced` | **Sonnet 5.5** |
+| `memoryV3SelectL2` | `qwen3:30b-a3b` (never runs below 10 pages) | `balanced`, low effort | **Haiku 5.5** (`claude-haiku-5-5`) |
+| `recall`, `memoryV2Sweep`, titles, summaries | `qwen3:30b-a3b` | `balanced` / `cost-optimized` | **Haiku 5.5** |
+| Judge | `qwen3:30b-a3b` (`rsi/eval/spec.toml`) | n/a | **Opus 5.5** (`claude-opus-5-5`), frozen |
+
+**Pinned model IDs (maintainer, 2026-11-30):** Haiku 5.5 = `claude-haiku-5-5`, Sonnet 5.5 =
+`claude-sonnet-5-5`, Opus 5.5 = `claude-opus-5-5`. Every run records the ID that actually served
+each call. Phase 1 checks that the Claude Code adapter accepts full IDs and doesn't fall back to
+an alias.
 
 The Sonnet and Haiku split above is a proposal. Sonnet goes where the evidence says quality is
 lost (capture, filing, answering). Haiku goes on the per-turn and housekeeping calls, where
@@ -283,7 +288,7 @@ noise band is re-measured on v2 with an A/A run: the unchanged baseline run twic
 next to `spec.toml` whose hash is part of the spec hash. A record whose judge card hash differs
 can't be compared or gated. The card pins:
 
-- **Model:** the full model ID (for example `claude-opus-5-5`), never the `opus` alias, which
+- **Model:** `claude-opus-5-5` (Opus 5.5), never the `opus` alias, which
   Claude Code can move to a newer model.
 - **Route:** the loopback shim over Claude Code, and the Claude Code CLI version.
 - **Prompts:** the official ConvoMem judge prompt per category, taken from the pinned
