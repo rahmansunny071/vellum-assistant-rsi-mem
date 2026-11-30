@@ -602,6 +602,39 @@ no retrospective runs (convomem-arena#57). The import path now stops the memory 
 the swap and starts it again after, and reopens the daemon log (#40), so the watchdog is no longer
 needed.
 
+## Consolidation GEPA: replay check (#11, 2026-11-29)
+
+Step 1 of #11 asks where the 9 dev write misses of the M4 baseline are lost before any
+consolidation-prompt tuning. Each eval build snapshot keeps every buffered note: the live
+`memory/buffer.md` and the notes consolidation already drained into `memory/archive/`. For each
+write miss, the gold answer was matched against those notes with the same `contains_answer`
+matcher that labels write misses (key terms, 0.6 coverage). An answer found there was captured and
+then dropped by consolidation; one not found there was never captured.
+
+Same split, personas and seeds as the M4 baseline (dev, 3 personas x 2 seeds). Counts only:
+
+| Category | Capture miss (never buffered) | Consolidation loss (buffered, not in any page) |
+|---|---|---|
+| changing_facts | 3 | 1 |
+| user_facts | 3 | 2 |
+| **total** | **6** | **3** |
+
+**Result: stop.** Most fact misses are capture misses, so by the issue's own rule GEPA on the
+consolidation prompt does not run. At most 3 of the 9 misses are reachable from that prompt, and
+all 3 are on one persona, too few for a `user_facts` gain above its noise band. The next lever is
+capture: the retrospective prompt (surface `retrospective`) and the `remember` guidance.
+
+**Why not the full replay.** The replay harness works through the `vellum` harness (a smoke
+run of one dev persona completed 4 of 4 turns, no errors), but a turn takes about 42 s on
+`qwen3:30b-a3b` and a persona stream holds 310 to 390 turns: about 13 hours for the 3 dev personas
+at one seed, about 26 hours for both seeds behind the 9 misses. Replay also captures through
+live turns without retrospectives, while the eval builds capture mostly through retrospectives on
+imported conversations, so a replay can't reproduce these exact misses. The snapshot check reads
+the very builds that produced them.
+
+**Page counts.** The baseline builds hold 5 to 8 concept pages, except one (Technical Support
+Engineer, seed 1) with 18, which is above the 10-page lean-profile threshold.
+
 ## Decisions (2026-11-15)
 
 - **Model access: Claude Code only.** Every call site, including automated eval and
