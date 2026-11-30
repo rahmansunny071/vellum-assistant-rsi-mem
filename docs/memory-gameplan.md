@@ -35,11 +35,11 @@ and we report every stage as progress toward a Claude-powered upper bound.
 - **Every stage is scored on one yardstick:** spec v2, with Opus as the judge. Progress is
   reported as **gap closed**: how far the score has moved from the small-model baseline (0%)
   toward the Claude upper bound (100%).
-- **The upper bound needs one build first.** Vellum's `claude-code` provider (M1) serves plain
-  completions and forced single-tool calls, but it refuses open tool use. The chat model,
-  retrospective and consolidation are all tool-using, so they can't run on Claude until M5 (the
-  Vellum tools over MCP bridge) lands. An Opus judge also needs a small local
-  OpenAI-compatible shim over Claude Code. Both are phase 1 (section 5).
+- **The upper bound needed one build first.** Vellum's `claude-code` provider (M1) served plain
+  completions and forced single-tool calls only. The chat model, retrospective and consolidation
+  are all tool-using; #56 adds open tool use with Vellum owning the loop (prompted JSON tool
+  calls, no MCP bridge). The Opus judge runs through a small local OpenAI-compatible shim over
+  Claude Code (`rsi judge-serve`). Both are phase 1 (section 5).
 - **Order:** spec v2 and the tracking come first, then the Claude plumbing, then the two anchors
   and a per-call-site breakdown (one site swapped to Claude at a time). **The current scope
   stops there.** Training and prompt tuning (phases 3 to 5) wait for the maintainer's decision
@@ -89,12 +89,11 @@ lost (capture, filing, answering). Haiku goes on the per-turn and housekeeping c
 latency and subscription budget matter more. One extra upper-bound run with everything on Sonnet
 shows whether the Haiku sites cost anything.
 
-**What the Claude route can do today** (`assistant/src/providers/claude-code/client.ts`): the
-`claude-code` provider serves plain completions and forced single-tool calls (so the selector
-works), but throws `ClaudeCodeToolsUnsupportedError` on open tool use. That rules out
-`mainAgent`, `memoryRetrospective` and `memoryV2Consolidation`, which are the calls that matter.
-The fix is M5 in `docs/vellum-rsi-plan.md`: Claude Code owns the tool loop, and Vellum's tools
-are exposed to it over MCP. The Opus judge has a separate gap. The convomem-arena judges call an
+**What the Claude route can do** (`assistant/src/providers/claude-code/client.ts`): the
+`claude-code` provider serves plain completions, forced single-tool calls (the selector) and,
+since #56, open tool use with prompted JSON tool calls that Vellum's own agent loop runs. So
+`mainAgent`, `memoryRetrospective` and `memoryV2Consolidation` can run on Claude without an MCP
+bridge (`docs/vellum-rsi-plan.md` 1.1 has the design). The Opus judge has a separate gap. The convomem-arena judges call an
 OpenAI-compatible endpoint (`JudgeEndpoint`), so an Opus judge needs a loopback shim that serves
 that API over Claude Code.
 
@@ -434,7 +433,7 @@ the result is REJECT.
 
 ### Phase 1: Claude plumbing (about 1 to 2 weeks of build)
 
-- **M5 for the memory call sites:** `claude-code` open tool use through Vellum's tools over MCP,
+- **M5 for the memory call sites:** `claude-code` open tool use with Vellum owning the loop (#56),
   in the order `memoryRetrospective`, then `memoryV2Consolidation`, then `mainAgent`. Claude
   Code's own tools and settings stay off, and Vellum still does the memory injection.
 - **Opus judge shim and judge card:** a loopback OpenAI-compatible endpoint that answers judge

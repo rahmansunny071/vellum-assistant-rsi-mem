@@ -64,7 +64,27 @@ the opposite: a full agent that runs its own loop and executes its own tools. It
 `session/update` notifications back and never hands a raw `tool_use` to the client.
 Bridging this needs a decision about who owns the tool loop.
 
-**Recommended design: Claude Code owns the loop; Vellum's tools are exposed to it over MCP.**
+**Chosen design (2026-11-30, #56): Vellum owns the loop, with prompted tool calls.** The
+`claude-code` provider (`assistant/src/providers/claude-code/`) renders Vellum's offered tools
+(name, description, JSON Schema) and the transcript, including earlier tool calls and results
+with their ids, into one prompt, and asks for one JSON object `{"text", "tool_calls"}`. Calls to
+offered tools come back as `tool_use` blocks with fresh ids and stop reason `tool_use`; Vellum's
+agent loop runs them as for any provider, so permissions and the memory tools stay Vellum's.
+Calls to tools that weren't offered are dropped and logged; a reply that isn't the JSON object
+comes back as text. Claude Code's own tools and settings stay off, and each request is a fresh,
+stateless ACP session. This needs no MCP bridge, no ACP session per conversation and no
+mapping of Claude Code tool notifications, at the cost of prompted (not native) tool calling. A
+full model ID such as `claude-sonnet-5-5` is pinned through the session meta and accepted when
+the adapter serves its family. A model the adapter doesn't serve fails the call, and so does a
+session the adapter moved to another family (`ANTHROPIC_MODEL` or a model in Claude Code's own
+settings, which the adapter reads despite `settingSources: []`). `rawResponse.servedModel` is the
+pinned ID after that check, not a value Claude Code reports; the adapter's own option is in
+`rawResponse.adapterModel`. This is M5's state now: every call site can run on
+`claude-code`.
+
+The MCP design below was the earlier recommendation and is kept for reference.
+
+**Earlier design: Claude Code owns the loop; Vellum's tools are exposed to it over MCP.**
 
 - New provider `acp` (`assistant/src/providers/acp/`) implementing `Provider`.
 - One ACP session per Vellum conversation, reused across turns, managed by the existing
