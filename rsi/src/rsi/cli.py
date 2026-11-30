@@ -281,6 +281,32 @@ def _probe(args) -> int:
     return 0
 
 
+CLAUDE_TOKEN_CREDENTIAL = "acp:claude_oauth_token"
+
+
+def _add_credential(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--credential",
+        action="append",
+        default=[],
+        metavar="SERVICE:FIELD=FILE",
+        help=(
+            "vault value stored again after every restore (repeatable, file chmod 600). "
+            "~/.vellum-rsi/claude-token, when it exists, is passed as acp:claude_oauth_token"
+        ),
+    )
+
+
+def credential_args(args: argparse.Namespace) -> list[str]:
+    """`--credential` values, plus the Claude Code token file under the rsi home when it exists."""
+    creds = list(getattr(args, "credential", None) or [])
+    token = paths.rsi_home() / "claude-token"
+    named = any(c.split("=", 1)[0] == CLAUDE_TOKEN_CREDENTIAL for c in creds)
+    if token.is_file() and not named:
+        creds.append(f"{CLAUDE_TOKEN_CREDENTIAL}={token}")
+    return creds
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rsi", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -300,6 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=str(paths.rsi_home() / "eval" / "baseline.vbundle"),
         help="backup of the freshly hatched instance, restored before every build",
     )
+    _add_credential(e)
     e.add_argument(
         "--no-snapshot-cache",
         action="store_true",
@@ -343,6 +370,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=str(paths.rsi_home() / "eval" / "baseline.vbundle"),
         help="backup of the freshly hatched instance, restored before every build",
     )
+    _add_credential(g)
     g.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
     o = sub.add_parser("optimize", help="search the memory retrieval config on the dev slice")
@@ -365,6 +393,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=str(paths.rsi_home() / "eval" / "baseline.vbundle"),
         help="backup of the freshly hatched instance, restored before every build",
     )
+    _add_credential(o)
     o.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
     t = sub.add_parser("train", help="train a local model (mlx-lm, Apple Silicon)")
@@ -468,6 +497,7 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--seed", type=int, help="one of the spec's seeds (default: its first)")
     sm.add_argument("--local-root", help="local ConvoMem-layout dataset folder")
     sm.add_argument("--clean-bundle", default=str(paths.rsi_home() / "eval" / "baseline.vbundle"))
+    _add_credential(sm)
     sm.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
     b = sub.add_parser("baseline", help="show, set or roll back the current baseline")
@@ -803,6 +833,7 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
         clean_bundle=bundle,
         local_root=Path(args.local_root) if args.local_root else None,
         extra_args=cand.overlay_args() if cand else [],
+        credentials=credential_args(args),
         # Snapshots are keyed by the write-path signature, so a write-path candidate builds its own
         # memory and read-path candidates share the baseline's.
         cache=None if args.no_snapshot_cache else SnapshotCache.default(),

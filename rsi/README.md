@@ -62,6 +62,14 @@ that loads the spec and scores runs (`src/rsi/spec.py`, `src/rsi/record.py`) and
 (`src/rsi/gate.py`). A record must name the exact evaluator that produced it (its `git_sha`). Change
 any of these in a PR of its own.
 
+**Claude Code token.** A restore wipes the test instance's vault, so call sites on the
+`claude-code` provider lose their token at every persona. Keep the token in
+`~/.vellum-rsi/claude-token` (`chmod 600`, never in the repo): `rsi eval`, `rsi smoke`,
+`rsi gepa` and `rsi optimize` then pass it to `vellum_eval` as
+`--credential acp:claude_oauth_token=<file>`, which stores it again after every restore
+(convomem-arena's `--credential`). `--credential SERVICE:FIELD=FILE` (repeatable) passes others or
+another token file. Credentials are not part of the snapshot cache key.
+
 ## Stage A cache
 
 Building memory is the slow half of an eval (about an hour per history on a local 30B model). A
