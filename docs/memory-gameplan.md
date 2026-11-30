@@ -40,9 +40,10 @@ and we report every stage as progress toward a Claude-powered upper bound.
   retrospective and consolidation are all tool-using, so they can't run on Claude until M5 (the
   Vellum tools over MCP bridge) lands. An Opus judge also needs a small local
   OpenAI-compatible shim over Claude Code. Both are phase 1 (section 5).
-- **Order:** spec v2 and the Claude plumbing come first. Then the upper bound and the
-  small-model baseline, then training (distilled from the Claude runs, plus RL), then prompt
-  tuning on the fixed trained model.
+- **Order:** spec v2 and the tracking come first, then the Claude plumbing, then the two anchors
+  and a per-call-site breakdown (one site swapped to Claude at a time). **The current scope
+  stops there.** Training and prompt tuning (phases 3 to 5) wait for the maintainer's decision
+  on the call-site report.
 
 ---
 
@@ -391,6 +392,12 @@ They stay local. They're never committed or uploaded, and MLflow listens on loop
 
 ## 5. Phased roadmap
 
+**Current scope (maintainer, 2026-11-30): stop at per-call-site evals.** Phases 0, 1 and 2 are in
+scope. Phase 2 ends with a breakdown of how much each call site contributes to the gap between
+the small model and Claude. The maintainer then decides the improvement steps. **Phases 3 to 5
+(training, prompt tuning, the loop) are pending that decision.** They stay here as the candidate
+path, not as committed work.
+
 Each phase ends with a recorded result in `docs/vellum-rsi-plan.md` (aggregates only), even when
 the result is REJECT.
 
@@ -433,28 +440,63 @@ the result is REJECT.
 injection, and the shim returns parseable RIGHT/WRONG verdicts on the judge card's calibration set,
 which then becomes the frozen reference. The calls per build and the wall time per build are recorded.
 
-### Phase 2: the two anchors (about 3 to 4 nights)
+### Phase 2: the anchors and the per-call-site breakdown (about 1 to 2 weeks of nights)
 
-- **The upper bound:** spec v2 dev and test with Sonnet and Haiku as Vellum's models (section 1)
-  and the Opus judge. Optionally, one all-Sonnet run to price the Haiku split.
-- **The small-model baseline**, untrained, on spec v2 dev and test with the Opus judge.
-  Candidates, filtered first by a tool-use smoke test (retrospective plus consolidation on one
-  persona):
-  - `Qwen3-4B-Instruct-2507`: the project's pick, trainable on the Mac with mlx-lm.
-  - `Qwen3-1.7B`: the RL pick, and the "even smaller" point.
-  - `gpt-oss:20b`: a reference point. Fine-tuning it on 48 GB with MLX is **unknown**.
-  - `qwen3:30b-a3b`: today's model, as a reference only.
-- Pick **one** model to carry forward. The default is the smallest one that passes the tool-use
-  smoke test and scores within reach of `qwen3:30b-a3b`.
+**2a. Choose the small model.** Run a tool-use smoke test (a retrospective plus a consolidation
+on one dev persona) on each candidate:
 
-**Accept when:** both anchors are recorded per category on dev and test. The upper bound is
-above the small model on every target category (if not, that category has nothing to close and
-is dropped). The failure labels (`rsi diagnose`: capture, consolidation, retrieval, answer) are
-recorded for both, so the gap is attributed to stages.
+- `Qwen3-4B-Instruct-2507`: the project's pick, trainable on the Mac with mlx-lm.
+- `Qwen3-1.7B`: the "even smaller" point.
+- `gpt-oss:20b`: a reference point. Whether it can be fine-tuned on 48 GB is **unknown**.
+- `qwen3:30b-a3b`: today's model.
 
-### Phase 3: improve the model (fine-tuning and RL, about 2 to 3 weeks)
+Carry one model forward. The default is the smallest one that passes the smoke test.
 
-Train the chosen small model where phase 2's failure labels say the gap is. The likely order,
+**2b. The two anchors** on spec v2, dev and test, with the frozen Opus judge:
+
+- **Small-model baseline:** every call site on the chosen small model, untrained.
+- **Upper bound:** Sonnet and Haiku as in section 1.
+
+**2c. Per-call-site breakdown** on spec v2 dev. Change one call site at a time, in both
+directions:
+
+| Run | Swap in | Everything else | Answers |
+|---|---|---|---|
+| S-retro | `memoryRetrospective` on Sonnet | small model | how much better capture closes the gap |
+| S-cons | `memoryV2Consolidation` on Sonnet | small model | how much better filing closes the gap |
+| S-answer | `mainAgent` on Sonnet | small model | how much better answering closes the gap |
+| S-read | `memoryV3SelectL2` and `recall` on Haiku | small model | the read path. Likely a no-op while memories stay under 10 pages; the page counts say whether the selector ran |
+| C-retro, C-cons, C-answer, C-read | the same site on the **small model** | Claude | how much each site costs when it alone is weak |
+
+Each run reports:
+
+- accuracy per target category and gap closed
+- the capture probe (facts in the buffer) and write probe (facts in pages)
+- `rsi diagnose` labels (capture, consolidation, retrieval, answer) and page counts
+- Claude calls and wall time
+
+**Cost.** The `mainAgent` and read-path swaps change only the answering and read path, so they
+reuse the anchor's cached memory snapshots and are fast. The retrospective and consolidation
+swaps rebuild memory: about one spec v2 split each, overnight. The swaps run on dev only, and the
+anchors on dev and test.
+
+**Interactions.** Swaps don't add up: better capture is worth less if consolidation then drops
+the facts. The two directions bound each site's contribution. The S-run is the gain from fixing
+that site alone, and the C-run is the loss from leaving it alone weak.
+
+**Accept when:**
+- both anchors are recorded per category on dev and test
+- every S and C run is recorded on dev, with gap closed, the probes, the diagnose labels and the
+  cost
+- every run is in MLflow and the ledger, and shows up in `rsi export`
+- a one-page **call-site report** in `docs/vellum-rsi-plan.md` (aggregates only) ranks the call
+  sites by contribution, for the maintainer's decision
+
+**End of current scope.**
+
+### Phase 3 (pending decision): improve the model (fine-tuning and RL, about 2 to 3 weeks)
+
+Train the chosen small model on the call sites the phase 2 report ranks highest. The likely order,
 going by the M4 evidence:
 
 1. **Distil capture (SFT):** the Sonnet retrospective runs on dev personas give
@@ -474,7 +516,7 @@ judge) on at least two target categories by more than the v2 noise band, with ab
 regressing. Gap closed is reported per category. A REJECT is recorded per adapter that doesn't
 help.
 
-### Phase 4: tune Vellum's memory prompts on the fixed trained model (about 2 weeks)
+### Phase 4 (pending decision): tune Vellum's memory prompts on the fixed trained model (about 2 weeks)
 
 The trained model and its adapters are frozen. The surfaces, cheapest signal first:
 
@@ -490,7 +532,7 @@ synthetic traces.
 **Accept when:** each promoted prompt passes `rsi compare` on spec v2 dev and test with the Opus
 judge. The phase report gives gap closed for phase 2, then 3, then 4.
 
-### Phase 5: the loop and the transfer check (#19)
+### Phase 5 (pending decision): the loop and the transfer check (#19)
 
 - Run observe, diagnose, propose, gate, promote unattended overnight on the trained model.
 - Re-run the upper bound with the phase 4 prompts. If they also lift Claude, the upper bound
