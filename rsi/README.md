@@ -358,6 +358,43 @@ Questions with no verdict (an ask or judge error) count as wrong, so a candidate
 out. A record holds ids and booleans only, never question text, answers or memory content; those stay
 in the run folders. Records stay local; PRs and issues quote aggregates only.
 
+## Run tracking: the ledger, MLflow, export and backup
+
+Every run is kept on disk first and in MLflow second, so the data stays readable when the MLflow
+server is down and nothing is lost if logging fails.
+
+1. A command that produces a run (`eval`, `gepa`, `optimize`, `train`, `eval-model`, `compare`)
+   writes its run folder, then appends one line to the **run ledger**, `~/.vellum-rsi/runs.jsonl`.
+   The line holds the run id, kind, folder, params (candidate, spec hash, judge card hash, split,
+   git SHA, models per call site) and metrics (accuracy per category and per seed), plus
+   `mlflow: pending`. The ledger is append-only: a later line for the same run id updates it, and
+   readers fold the lines.
+2. It then logs to MLflow when a URL is set (`--mlflow-url` or `RSI_MLFLOW_URL`, loopback only), as
+   one run per rsi run in `vellum-rsi-eval`, `vellum-rsi-gepa`, `vellum-rsi-optimize` or
+   `vellum-rsi-train`, tagged `rsi.run_id`, `rsi.kind` and `rsi.run_dir`. On success the ledger
+   gets `mlflow: logged`. A failure only prints a warning.
+
+```bash
+uv run rsi mlflow sync [--mlflow-url http://127.0.0.1:5055] [--backfill]
+uv run rsi export [--out DIR]          # default ~/.vellum-rsi/exports/<date>/
+uv run rsi backup [--out DIR] [--mlflow-db FILE] [--with-artifacts]
+```
+
+- **`rsi mlflow sync`** logs every pending run. It is idempotent: a run already in MLflow (found by
+  its `rsi.run_id` tag) is linked, not logged again. `--backfill` first adds every
+  `runs/*/record.json` the ledger doesn't know, such as runs made before the ledger existed.
+- **`rsi export`** writes `runs.csv` (one row per run, `param.*` and `metric.*` columns) and a
+  copy of the ledger. Load it with any tool, for example `pandas.read_csv`, or convert it to
+  Parquet in MLflow's own venv.
+- **`rsi backup`** copies the MLflow SQLite database with SQLite's online backup (safe while the
+  server runs), the ledger and `runs/`, and with `--with-artifacts` the MLflow artifact folder.
+  Run it nightly, for example from `cron` or `launchd`.
+- **Without a server**, the MLflow store is still readable: `mlflow ui --backend-store-uri
+  sqlite:///$HOME/.vellum-rsi/mlflow/mlflow.db`, or `mlflow.search_runs()` with that tracking URI.
+
+The ledger and the run folders hold ids, hashes and numbers. Answer and memory text stays in the
+run folders, which stay local and are never committed.
+
 ## Checks
 
 ```bash

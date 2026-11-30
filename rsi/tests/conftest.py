@@ -82,3 +82,10 @@ class FakeRunner:
 @pytest.fixture
 def fake_runner_cls():
     return FakeRunner
+
+
+@pytest.fixture(autouse=True)
+def _isolated_home(tmp_path_factory, monkeypatch):
+    """Every test gets its own RSI_HOME and no MLflow URL, so nothing reaches ~/.vellum-rsi."""
+    monkeypatch.setenv("RSI_HOME", str(tmp_path_factory.mktemp("rsi-home")))
+    monkeypatch.delenv("RSI_MLFLOW_URL", raising=False)
