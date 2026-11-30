@@ -9,13 +9,15 @@ import { buildProviderAdapter } from "../../inference/adapter-factory.js";
 import type { ProviderEvent } from "../../types.js";
 import {
   ClaudeCodeProvider,
-  ClaudeCodeToolsUnsupportedError,
   parseJsonObject,
+  parseToolReply,
   renderMessages,
 } from "../client.js";
 import {
   type AcpProcessLike,
   ClaudeCodeAcpRuntime,
+  ClaudeCodeModelUnavailableError,
+  modelPin,
   sessionMeta,
   type TurnRouter,
 } from "../runtime.js";
@@ -141,7 +143,7 @@ const user = (text: string) => ({
   content: [{ type: "text" as const, text }],
 });
 
-describe("ClaudeCodeProvider (text-only)", () => {
+describe("ClaudeCodeProvider", () => {
   test("plain completion: system prompt in session meta, streamed text, usage, session closed", async () => {
     const { provider, fake } = setup("Hello there");
     const events: ProviderEvent[] = [];
@@ -227,14 +229,144 @@ describe("ClaudeCodeProvider (text-only)", () => {
     expect(res.stopReason).toBe("end_turn");
   });
 
-  test("open tool use is refused before any session starts", async () => {
-    const { provider, starts } = setup("unused");
+  const REMEMBER = {
+    name: "remember",
+    description: "save a fact",
+    input_schema: { type: "object" },
+  };
+
+  test("open tool use: a tool-call reply returns a tool_use block", async () => {
+    const { provider, fake } = setup(
+      '{"text": "", "tool_calls": [{"name": "remember", "input": {"fact": "likes tea"}}]}',
+    );
+    const events: ProviderEvent[] = [];
+    const res = await provider.sendMessage([user("I like tea")], {
+      tools: [REMEMBER],
+      onEvent: (e) => events.push(e),
+    });
+    expect(res.stopReason).toBe("tool_use");
+    expect(res.content).toHaveLength(1);
+    const block = res.content[0] as {
+      type: string;
+      id: string;
+      name: string;
+      input: unknown;
+    };
+    expect(block.type).toBe("tool_use");
+    expect(block.name).toBe("remember");
+    expect(block.id).toStartWith("toolu_cc_");
+    expect(block.input).toEqual({ fact: "likes tea" });
+    expect(events).toEqual([]);
+    const promptText = String(
+      fake().calls.find((c) => c.method === "prompt")!.args[1],
+    );
+    expect(promptText).toContain('"tool_calls"');
+    expect(promptText).toContain('"remember"');
+  });
+
+  test("open tool use: mixed text and tool calls return both blocks", async () => {
+    const { provider } = setup(
+      '{"text": "Noted.", "tool_calls": [{"name": "remember", "input": {"fact": "x"}}]}',
+    );
+    const events: ProviderEvent[] = [];
+    const res = await provider.sendMessage([user("x")], {
+      tools: [REMEMBER],
+      onEvent: (e) => events.push(e),
+    });
+    expect(res.content.map((b) => b.type)).toEqual(["text", "tool_use"]);
+    expect(res.stopReason).toBe("tool_use");
+    expect(events).toEqual([{ type: "text_delta", text: "Noted." }]);
+  });
+
+  test("open tool use: a plain or empty-calls reply returns text", async () => {
+    for (const reply of [
+      "Just text.",
+      '{"text": "Just text.", "tool_calls": []}',
+    ]) {
+      const { provider } = setup(reply);
+      const res = await provider.sendMessage([user("x")], {
+        tools: [REMEMBER],
+      });
+      expect(res.content).toEqual([{ type: "text", text: "Just text." }]);
+      expect(res.stopReason).toBe("end_turn");
+    }
+  });
+
+  test("open tool use: a call to a tool that wasn't offered is dropped", async () => {
+    const { provider } = setup(
+      '{"text": "ok", "tool_calls": [{"name": "bash", "input": {"cmd": "ls"}}]}',
+    );
+    const res = await provider.sendMessage([user("x")], { tools: [REMEMBER] });
+    expect(res.content).toEqual([{ type: "text", text: "ok" }]);
+    expect(res.stopReason).toBe("end_turn");
+    expect(
+      parseToolReply(
+        '{"tool_calls": [{"name": "remember", "input": [1]}]}',
+        new Set(["remember"]),
+      ),
+    ).toEqual([]);
+  });
+
+  test("open tool use: a follow-up renders the tool result against its call id", async () => {
+    const { provider, fake } = setup('{"text": "Saved.", "tool_calls": []}');
+    await provider.sendMessage(
+      [
+        user("I like tea"),
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "toolu_1",
+              name: "remember",
+              input: { fact: "tea" },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "toolu_1", content: "stored" },
+          ],
+        },
+      ],
+      { tools: [REMEMBER] },
+    );
+    const promptText = String(
+      fake().calls.find((c) => c.method === "prompt")!.args[1],
+    );
+    expect(promptText).toContain(
+      '[tool call toolu_1 remember: {"fact":"tea"}]',
+    );
+    expect(promptText).toContain("[tool result for toolu_1: stored]");
+  });
+
+  test("a full model ID is pinned by meta when the adapter serves its family", async () => {
+    const { provider, fake } = setup("ok");
+    const res = await provider.sendMessage([user("x")], {
+      config: { model: "claude-sonnet-5-5" } as never,
+    });
+    expect(res.model).toBe("claude-sonnet-5-5");
+    expect((res.rawResponse as { servedModel: string }).servedModel).toBe(
+      "claude-sonnet-5-5",
+    );
+    const meta = fake().calls[0].args[1] as {
+      claudeCode: { options: { model: string } };
+    };
+    expect(meta.claudeCode.options.model).toBe("claude-sonnet-5-5");
+    expect(fake().methods()).not.toContain("setConfigOption");
+  });
+
+  test("a model the adapter doesn't serve fails and still closes the session", async () => {
+    const { provider, fake } = setup("ok");
     await expect(
       provider.sendMessage([user("x")], {
-        tools: [{ name: "bash", description: "run", input_schema: {} }],
+        config: { model: "claude-haiku-5-5" } as never,
       }),
-    ).rejects.toBeInstanceOf(ClaudeCodeToolsUnsupportedError);
-    expect(starts()).toBe(0);
+    ).rejects.toBeInstanceOf(ClaudeCodeModelUnavailableError);
+    await Bun.sleep(0);
+    expect(fake().methods()).toContain("closeSession");
+    expect(fake().methods()).not.toContain("prompt");
   });
 
   test("one adapter process is reused across calls", async () => {
@@ -299,6 +431,31 @@ describe("helpers", () => {
       user("q2"),
     ]);
     expect(text).toContain("User: q1\n\nAssistant: a1\n\nUser: q2");
+  });
+
+  test("modelPin sets listed aliases and accepts unlisted IDs without a model option", () => {
+    const info = {
+      model: "sonnet",
+      modelConfigId: "model",
+      availableModels: [
+        { value: "sonnet", label: "Sonnet" },
+        { value: "opus", label: "Opus" },
+      ],
+    };
+    expect(modelPin(undefined, info)).toEqual({});
+    expect(modelPin("opus", info)).toEqual({
+      setOption: "opus",
+      served: "opus",
+    });
+    expect(modelPin("claude-opus-5-5", info)).toEqual({
+      served: "claude-opus-5-5",
+    });
+    expect(() => modelPin("gpt-5", info)).toThrow(
+      ClaudeCodeModelUnavailableError,
+    );
+    expect(modelPin("anything", { availableModels: [] })).toEqual({
+      served: "anything",
+    });
   });
 
   test("parseJsonObject tolerates fences and prose", () => {

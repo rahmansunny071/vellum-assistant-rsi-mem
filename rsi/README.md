@@ -156,10 +156,8 @@ small). Run each with `rsi eval --candidate <folder>`. A hand-edited candidate f
 changes the write signature of every candidate that routes a write site to it, so their snapshots
 are rebuilt.
 
-**Not runnable yet on the Claude side:** the `claude-code` provider refuses open tool use until
-#56 lands, and `mainAgent`, `memoryRetrospective` and `memoryV2Consolidation` all use it. Until then
-only `memoryV3SelectL2` and `recall` (forced-tool or plain calls) run on Claude, so `anchor-claude`
-and every swap except `s-read` fail.
+The Claude side needs the `claude-code` provider's open tool use (#56): `mainAgent`,
+`memoryRetrospective` and `memoryV2Consolidation` all offer tools.
 
 ## `rsi gepa`: evolve a memory prompt
 

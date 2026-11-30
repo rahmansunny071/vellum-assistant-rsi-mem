@@ -9,9 +9,9 @@
  *   → session/close (always, so the adapter's per-session Claude Code process
  *   is released).
  *
- * This is the text-only (M1) path of the Vellum-RSI plan: no tools reach the
- * model, so Claude Code acts as a plain completion backend while Vellum keeps
- * owning the prompt, including its memory injection.
+ * No Claude Code tools reach the model: Claude Code acts as a completion
+ * backend while Vellum keeps owning the prompt, including its memory injection,
+ * and the agent loop (Vellum's tools are offered in the prompt by `client.ts`).
  *
  * Credentials follow the existing ACP spawn path (`prepareAgentEnv`): the
  * adapter gets `CLAUDE_CODE_OAUTH_TOKEN` from the assistant's credential vault.
@@ -60,7 +60,7 @@ export interface AcpProcessLike {
 export interface TurnRequest {
   systemPrompt?: string;
   prompt: string;
-  /** Adapter model alias, e.g. `opus`. */
+  /** Adapter model alias (`opus`) or full Claude model ID (`claude-sonnet-5-5`). */
   model?: string;
   /** Value for the adapter's effort option, when it reports one (e.g. `high`). */
   effort?: string;
@@ -72,7 +72,10 @@ export interface TurnRequest {
 export interface TurnResult {
   text: string;
   stopReason: string;
+  /** The model the turn ran on: the requested full ID when it was pinned, else the adapter's. */
   model?: string;
+  /** The adapter's own model option after pinning (an alias such as `sonnet`). */
+  adapterModel?: string;
   usage: {
     inputTokens: number;
     outputTokens: number;
@@ -218,6 +221,49 @@ function selectValues(
   return values;
 }
 
+export class ClaudeCodeModelUnavailableError extends Error {
+  constructor(requested: string, available: string[]) {
+    super(
+      `Claude Code does not serve the model "${requested}" ` +
+        `(the adapter offers: ${available.join(", ") || "none"}).`,
+    );
+    this.name = "ClaudeCodeModelUnavailableError";
+  }
+}
+
+/**
+ * How to pin `requested` on a session.
+ *
+ * - A value the adapter lists (an alias such as `opus`) is set through its
+ *   model option.
+ * - A full Claude model ID (`claude-sonnet-5-5`) is pinned by the session
+ *   meta's `claudeCode.options.model` and accepted when the adapter serves
+ *   its family (`sonnet`); the option is left alone, since setting the alias
+ *   would replace the exact ID with whatever the alias points at.
+ * - Anything else fails, so a call never runs silently on the default model.
+ *   An adapter that reports no model option accepts the meta pin as is.
+ */
+export function modelPin(
+  requested: string | undefined,
+  info: ReturnType<typeof deriveModelInfo>,
+): { setOption?: string; served?: string } {
+  if (!requested) {
+    return {};
+  }
+  const values = info.availableModels.map((m) => m.value);
+  if (values.includes(requested)) {
+    return { setOption: requested, served: requested };
+  }
+  if (!info.modelConfigId) {
+    return { served: requested };
+  }
+  const family = /^claude-(opus|sonnet|haiku)-/.exec(requested)?.[1];
+  if (family && values.some((v) => v === family || v.startsWith(family))) {
+    return { served: requested };
+  }
+  throw new ClaudeCodeModelUnavailableError(requested, values);
+}
+
 export class ClaudeCodeAcpRuntime {
   private proc: AcpProcessLike | null = null;
   private starting: Promise<AcpProcessLike> | null = null;
@@ -266,16 +312,12 @@ export class ClaudeCodeAcpRuntime {
 
       // Pin the model when the adapter didn't already start on it.
       const info = deriveModelInfo(configOptions);
-      if (
-        req.model &&
-        info.modelConfigId &&
-        info.model !== req.model &&
-        info.availableModels.some((m) => m.value === req.model)
-      ) {
+      const pin = modelPin(req.model, info);
+      if (pin.setOption && info.modelConfigId && info.model !== req.model) {
         configOptions = await proc.setConfigOption(
           sessionId,
           info.modelConfigId,
-          req.model,
+          pin.setOption,
         );
       }
       // Effort, when the adapter exposes it as a select option.
@@ -310,7 +352,8 @@ export class ClaudeCodeAcpRuntime {
       return {
         text: sink.text.join(""),
         stopReason: response.stopReason,
-        model: deriveModelInfo(configOptions).model ?? req.model,
+        model: pin.served ?? deriveModelInfo(configOptions).model ?? req.model,
+        adapterModel: deriveModelInfo(configOptions).model,
         usage: {
           inputTokens: u?.inputTokens ?? 0,
           outputTokens: u?.outputTokens ?? 0,

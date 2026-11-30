@@ -909,7 +909,7 @@
           "supportsThinking": true,
           "supportsCaching": false,
           "supportsVision": false,
-          "supportsToolUse": false
+          "supportsToolUse": true
         },
         {
           "id": "sonnet",
@@ -921,7 +921,7 @@
           "supportsThinking": true,
           "supportsCaching": false,
           "supportsVision": false,
-          "supportsToolUse": false
+          "supportsToolUse": true
         },
         {
           "id": "haiku",
@@ -933,7 +933,7 @@
           "supportsThinking": true,
           "supportsCaching": false,
           "supportsVision": false,
-          "supportsToolUse": false
+          "supportsToolUse": true
         }
       ]
     },

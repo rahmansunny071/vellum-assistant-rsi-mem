@@ -1,24 +1,28 @@
 /**
  * `claude-code` LLM provider: Claude Code (over ACP) as a Vellum `Provider`.
  *
- * Text-only (Vellum-RSI milestone M1). What it serves:
+ * Claude Code's own tools stay off (see `runtime.ts`); Vellum owns the agent
+ * loop. What it serves:
  *
  * - **Plain completions:** Vellum's system prompt and messages go to Claude
- *   Code with its built-in tools and settings switched off (see `runtime.ts`).
+ *   Code as one prompt.
  * - **Forced single-tool calls** (`config.tool_choice = {type: "tool", name}`
  *   with that tool in `tools`): the structured-output pattern several call
  *   sites use (e.g. the memory v3 selector). The model is asked for JSON
  *   matching the tool's input schema, and the reply is returned as a
  *   `tool_use` block, so callers need no changes.
- *
- * What it refuses: requests that *offer* tools without forcing one, i.e.
- * agentic tool use. That needs Vellum's tools exposed to Claude Code over MCP
- * (plan milestone M5); until then such calls fail loudly instead of silently
- * dropping the tools.
+ * - **Open tool use** (tools offered, none forced): the tool list goes into the
+ *   prompt and the model replies with one JSON object `{"text", "tool_calls"}`.
+ *   Calls to offered tools come back as `tool_use` blocks with fresh ids and
+ *   stop reason `tool_use`; Vellum's agent loop runs them (with its own
+ *   permissions) and sends the results back on the next request, where the
+ *   transcript shows each result against its call id. A reply that isn't that
+ *   JSON object comes back as plain text.
  */
 
 import { randomUUID } from "node:crypto";
 
+import { getLogger } from "../../util/logger.js";
 import type {
   ContentBlock,
   Message,
@@ -28,19 +32,9 @@ import type {
 } from "../types.js";
 import { type ClaudeCodeAcpRuntime, getClaudeCodeRuntime } from "./runtime.js";
 
-export const CLAUDE_CODE_PROVIDER_ID = "claude-code";
+const log = getLogger("claude-code-provider");
 
-export class ClaudeCodeToolsUnsupportedError extends Error {
-  constructor(toolNames: string[]) {
-    super(
-      `The claude-code provider is text-only for now: it serves plain ` +
-        `completions and forced single-tool calls, not open tool use ` +
-        `(offered: ${toolNames.join(", ")}). Route this call site to another ` +
-        `provider until Vellum tools are exposed to Claude Code over MCP.`,
-    );
-    this.name = "ClaudeCodeToolsUnsupportedError";
-  }
-}
+export const CLAUDE_CODE_PROVIDER_ID = "claude-code";
 
 export interface ClaudeCodeProviderOptions {
   /** Effort used when the call's config doesn't set one. */
@@ -55,7 +49,7 @@ function blockToText(block: ContentBlock): string {
     case "text":
       return block.text;
     case "tool_use":
-      return `[tool call ${block.name}: ${JSON.stringify(block.input)}]`;
+      return `[tool call ${block.id} ${block.name}: ${JSON.stringify(block.input)}]`;
     case "tool_result": {
       const content = (block as { content?: unknown }).content;
       const text =
@@ -70,7 +64,11 @@ function blockToText(block: ContentBlock): string {
                 )
                 .join("")
             : "";
-      return `[tool result: ${text}]`;
+      const id = (block as { tool_use_id?: string }).tool_use_id ?? "";
+      const failed = (block as { is_error?: boolean }).is_error
+        ? " (error)"
+        : "";
+      return `[tool result for ${id}${failed}: ${text}]`;
     }
     case "image":
       return "[image omitted]";
@@ -133,7 +131,12 @@ export function parseJsonObject(text: string): Record<string, unknown> | null {
   return null;
 }
 
-function forcedTool(options?: SendMessageOptions): ForcedTool | null {
+type ToolMode =
+  | { kind: "forced"; tool: ForcedTool }
+  | { kind: "open"; tools: ForcedTool[] }
+  | null;
+
+function toolMode(options?: SendMessageOptions): ToolMode {
   const tools = options?.tools ?? [];
   if (tools.length === 0) {
     return null;
@@ -144,10 +147,71 @@ function forcedTool(options?: SendMessageOptions): ForcedTool | null {
     choice?.type === "tool"
       ? tools.find((t) => t.name === choice.name)
       : undefined;
-  if (!named) {
-    throw new ClaudeCodeToolsUnsupportedError(tools.map((t) => t.name));
+  return named ? { kind: "forced", tool: named } : { kind: "open", tools };
+}
+
+export function openToolInstruction(tools: ForcedTool[]): string {
+  const list = tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.input_schema,
+  }));
+  return (
+    `\n\nYou can call the tools listed below. Respond with ONLY a JSON object, ` +
+    `with no prose and no code fences, of the form ` +
+    `{"text": "<your reply to the user, or empty>", "tool_calls": ` +
+    `[{"name": "<tool name>", "input": {<arguments matching its input_schema>}}]}. ` +
+    `Use an empty "tool_calls" list when you call no tool. Tool results come ` +
+    `back in the next message as [tool result for <call id>: ...].\n` +
+    `Tools:\n${JSON.stringify(list)}`
+  );
+}
+
+/**
+ * Content blocks from an open-tool-use reply: the text, then a `tool_use`
+ * block per call to an offered tool. Null when the reply isn't the JSON shape.
+ */
+export function parseToolReply(
+  text: string,
+  offered: Set<string>,
+): ContentBlock[] | null {
+  const obj = parseJsonObject(text);
+  if (
+    !obj ||
+    (typeof obj.text !== "string" && !Array.isArray(obj.tool_calls))
+  ) {
+    return null;
   }
-  return named;
+  const blocks: ContentBlock[] = [];
+  if (typeof obj.text === "string" && obj.text) {
+    blocks.push({ type: "text", text: obj.text });
+  }
+  const calls = Array.isArray(obj.tool_calls) ? obj.tool_calls : [];
+  for (const call of calls) {
+    const c = call as { name?: unknown; input?: unknown } | null;
+    const input = c?.input ?? {};
+    if (
+      !c ||
+      typeof c.name !== "string" ||
+      !offered.has(c.name) ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      input === null
+    ) {
+      log.warn(
+        { tool: typeof c?.name === "string" ? c.name : null },
+        "Dropping a tool call to a tool that wasn't offered or has no object input",
+      );
+      continue;
+    }
+    blocks.push({
+      type: "tool_use",
+      id: `toolu_cc_${randomUUID()}`,
+      name: c.name,
+      input: input as Record<string, unknown>,
+    });
+  }
+  return blocks;
 }
 
 const STOP_REASONS: Record<string, string> = {
@@ -175,7 +239,7 @@ export class ClaudeCodeProvider implements Provider {
     messages: Message[],
     options?: SendMessageOptions,
   ): Promise<ProviderResponse> {
-    const tool = forcedTool(options);
+    const mode = toolMode(options);
     const config = (options?.config ?? {}) as {
       model?: string;
       effort?: string;
@@ -186,7 +250,12 @@ export class ClaudeCodeProvider implements Provider {
         ? config.effort
         : this.options.defaultEffort;
     const prompt =
-      renderMessages(messages) + (tool ? forcedToolInstruction(tool) : "");
+      renderMessages(messages) +
+      (mode?.kind === "forced"
+        ? forcedToolInstruction(mode.tool)
+        : mode?.kind === "open"
+          ? openToolInstruction(mode.tools)
+          : "");
 
     const result = await this.runtime().runTurn({
       systemPrompt: options?.systemPrompt,
@@ -194,35 +263,47 @@ export class ClaudeCodeProvider implements Provider {
       model,
       effort,
       signal: options?.signal,
-      // Forced-tool JSON is not user-facing text, so it isn't streamed.
-      onText: tool
+      // Tool JSON is not user-facing text, so it isn't streamed as it arrives.
+      onText: mode
         ? undefined
         : (text) => options?.onEvent?.({ type: "text_delta", text }),
       onThinking: (thinking) =>
         options?.onEvent?.({ type: "thinking_delta", thinking }),
     });
 
-    let content: ContentBlock[];
+    let content: ContentBlock[] = [{ type: "text", text: result.text }];
     let stopReason = STOP_REASONS[result.stopReason] ?? result.stopReason;
-    if (tool) {
+    if (mode?.kind === "forced") {
       const input = parseJsonObject(result.text);
       // Unparseable JSON returns as text, so the caller's own "no tool_use"
       // handling (retry, fallback) applies.
-      content = input
-        ? [
-            {
-              type: "tool_use",
-              id: `toolu_cc_${randomUUID()}`,
-              name: tool.name,
-              input,
-            },
-          ]
-        : [{ type: "text", text: result.text }];
       if (input) {
+        content = [
+          {
+            type: "tool_use",
+            id: `toolu_cc_${randomUUID()}`,
+            name: mode.tool.name,
+            input,
+          },
+        ];
         stopReason = "tool_use";
       }
-    } else {
-      content = [{ type: "text", text: result.text }];
+    } else if (mode?.kind === "open") {
+      const blocks = parseToolReply(
+        result.text,
+        new Set(mode.tools.map((t) => t.name)),
+      );
+      if (blocks) {
+        content = blocks;
+        if (blocks.some((b) => b.type === "tool_use")) {
+          stopReason = "tool_use";
+        }
+      }
+      for (const b of content) {
+        if (b.type === "text" && b.text) {
+          options?.onEvent?.({ type: "text_delta", text: b.text });
+        }
+      }
     }
 
     return {
@@ -235,11 +316,15 @@ export class ClaudeCodeProvider implements Provider {
         transport: "acp",
         model,
         effort: effort ?? null,
-        forcedTool: tool?.name ?? null,
+        forcedTool: mode?.kind === "forced" ? mode.tool.name : null,
+        offeredTools:
+          mode?.kind === "open" ? mode.tools.map((t) => t.name) : [],
         systemPromptChars: options?.systemPrompt?.length ?? 0,
         promptChars: prompt.length,
       },
       rawResponse: {
+        servedModel: result.model ?? null,
+        adapterModel: result.adapterModel ?? null,
         stopReason: result.stopReason,
         timings: result.timings,
         usage: result.usage,

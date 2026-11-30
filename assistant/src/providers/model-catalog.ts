@@ -1052,9 +1052,9 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
   },
   {
     // Claude Code over ACP (src/providers/claude-code). Model ids are Claude
-    // Code's own aliases (`opus` = its current Opus). Text-only: plain
-    // completions and forced single-tool calls, no open tool use, hence
-    // `supportsToolUse: false`.
+    // Code's own aliases (`opus` = its current Opus); profiles may also name a
+    // full Claude model ID. Tool use is prompted: Vellum offers its tools in the
+    // prompt and runs the calls itself. No images reach the model.
     id: "claude-code",
     displayName: "Claude Code (ACP)",
     models: [
@@ -1066,7 +1066,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
         supportsThinking: true,
         supportsCaching: false,
         supportsVision: false,
-        supportsToolUse: false,
+        supportsToolUse: true,
       },
       {
         id: "sonnet",
@@ -1076,7 +1076,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
         supportsThinking: true,
         supportsCaching: false,
         supportsVision: false,
-        supportsToolUse: false,
+        supportsToolUse: true,
       },
       {
         id: "haiku",
@@ -1086,7 +1086,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
         supportsThinking: true,
         supportsCaching: false,
         supportsVision: false,
-        supportsToolUse: false,
+        supportsToolUse: true,
       },
     ],
     defaultModel: "opus",
