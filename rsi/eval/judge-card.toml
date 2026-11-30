@@ -7,7 +7,7 @@ route = "rsi judge-serve"       # loopback shim over Claude Code on the subscrip
 base_url = "http://127.0.0.1:8765/v1"
 # `claude --version` on the machine that grades. `rsi judge-serve` refuses to start on another
 # version once this is set (set together with the calibration hash after `rsi judge calibrate`).
-claude_code_version = ""
+claude_code_version = "2.1.332"
 convomem_arena_version = "0.1.4"
 effort = "low"                  # `claude --effort`
 thinking = false                # MAX_THINKING_TOKENS=0 and alwaysThinkingEnabled false
@@ -26,9 +26,9 @@ USER_FACTS_SINGLE_PROMPT = "daf530b51b72fc4023cd69377265a0815906ee3f735acd2f7e5e
 
 # 40 fixed dev (question, answer, reply) items with verdicts frozen when the card was created, kept
 # at ~/.vellum-rsi/judge/calibration.jsonl (synthetic ConvoMem text, never committed). Every
-# `rsi eval` re-grades them, uncached, and stops below `agreement_min`. Empty sha256: not yet
-# calibrated, and `rsi eval` refuses to run with this card.
+# `rsi eval` re-grades them, uncached, and stops below `agreement_min`. An empty sha256 means not
+# yet calibrated, and `rsi eval` refuses to run with it.
 [calibration]
 items = 40
 agreement_min = 0.95
-sha256 = ""
+sha256 = "93a3b37b0d0bf05f6e66615763a526f3878919eae44bd2d743d22152448cfc52"
