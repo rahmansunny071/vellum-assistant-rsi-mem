@@ -8,9 +8,11 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from rsi import baseline, gitstate, judge_serve, ledger, mlflow, paths
+from rsi import judge as judge_mod
 from rsi import probe as probe_mod
 from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
@@ -27,6 +29,7 @@ FROZEN_PATHS = (
     "rsi/src/rsi/spec.py",
     "rsi/src/rsi/record.py",
     "rsi/src/rsi/gate.py",
+    "rsi/src/rsi/judge.py",
 )
 
 
@@ -75,13 +78,17 @@ def evaluate(
     seeds: list[int] | None = None,
     run_id: str | None = None,
     home: Path | None = None,
+    calibrate: Callable[[Spec], float | None] = judge_mod.check_once,
 ) -> Path:
-    """Run every (persona, seed) of the spec and write `<home>/runs/<run_id>/record.json`."""
+    """Run every (persona, seed) of the spec and write `<home>/runs/<run_id>/record.json`.
+
+    A spec with a judge card re-grades the calibration set first and stops if the judge drifted."""
     check_frozen(repo)
     seeds = seeds if seeds is not None else list(spec.seeds)
     unknown = set(seeds) - set(spec.seeds)
     if unknown:
         raise SpecError(f"seeds {sorted(unknown)} are not in the spec's {spec.seeds}")
+    agreement = calibrate(spec)
     run_id = run_id or new_run_id()
     run_root = (home or paths.rsi_home()) / "runs" / run_id
     personas = resolve_personas(spec, runner)
@@ -102,6 +109,8 @@ def evaluate(
         wall_seconds=time.time() - started,
         candidate_meta=candidate_meta,
     )
+    if agreement is not None:
+        record["judge_calibration"] = round(agreement, 4)
     return write_record(record, run_root / "record.json")
 
 
@@ -137,9 +146,29 @@ def _record_root(run: str) -> Path | None:
 
 
 def _judge_serve(args) -> int:
+    card, hash_ = judge_serve.default_card()
+    if card and card["model"] != judge_serve.JUDGE_MODEL:
+        print(
+            f"rsi: the judge card names {card['model']}, this server serves only "
+            f"{judge_serve.JUDGE_MODEL}",
+            file=sys.stderr,
+        )
+        return 2
+    pinned = card.get("claude_code_version")
+    if pinned:
+        found = judge_serve.claude_version(args.claude)
+        if found != pinned:
+            print(
+                f"rsi: the judge card pins Claude Code {pinned}, `{args.claude} --version` "
+                f"says {found or 'nothing'}",
+                file=sys.stderr,
+            )
+            return 2
     judge = judge_serve.Judge(
-        runner=judge_serve.claude_runner(args.claude),
-        card_hash=args.card_hash or judge_serve.default_card_hash(),
+        runner=judge_serve.claude_runner(
+            args.claude, effort=card.get("effort"), thinking=bool(card.get("thinking", True))
+        ),
+        card_hash=args.card_hash or hash_,
         concurrency=args.concurrency,
     )
     try:
@@ -158,6 +187,66 @@ def _judge_serve(args) -> int:
         pass
     finally:
         server.server_close()
+    return 0
+
+
+def _judge(args) -> int:
+    spec = load_spec(args.spec)
+    try:
+        if args.judge_cmd == "check":
+            agreement = judge_mod.check(spec)
+            print(f"judge calibration agreement: {agreement}")
+            return 0
+        if args.judge_cmd == "calibrate":
+            roots = [r for r in (_record_root(x) for x in args.runs) if r is not None]
+            if len(roots) != len(args.runs):
+                return 2
+            result = judge_mod.calibrate(spec, roots, seed=args.seed, force=args.force)
+            print(json.dumps(result, indent=1))
+            version = judge_serve.claude_version(args.claude) or "unknown"
+            print(
+                "commit in rsi/eval/judge-card.toml (a PR of its own):\n"
+                f'  claude_code_version = "{version}"\n'
+                f'  [calibration] sha256 = "{result["sha256"]}"'
+            )
+            return 0
+        run_root = _record_root(args.run)
+        if run_root is None:
+            return 2
+        summary = judge_mod.regrade(run_root, spec)
+    except (judge_mod.CalibrationError, SpecError, OSError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    except subprocess.CalledProcessError as err:
+        print(f"rsi: the convomem-arena grader failed (exit {err.returncode})", file=sys.stderr)
+        return 2
+    for cat, row in summary["categories"].items():
+        print(
+            f"  {cat:<22} old {row['old_accuracy']}  new {row['new_accuracy']}  "
+            f"agreement {row['agreement']}  (n {row['n']}, {row['new_errors']} errors)"
+        )
+    tag = summary["judge_card_hash"]
+    print(f"regrade: {run_root / f'regrade-{tag}.json'}")
+    record = json.loads((run_root / "record.json").read_text())
+    metrics = {}
+    for cat, row in summary["categories"].items():
+        for k in ("old_accuracy", "new_accuracy", "agreement"):
+            metrics[f"{cat}_{k}"] = row[k]
+    for k in ("old_accuracy", "new_accuracy", "agreement"):
+        metrics[k] = summary["overall"].get(k)
+    line = ledger.entry(
+        "regrade",
+        f"{record['run_id']}-regrade-{tag}",
+        run_root,
+        params={
+            "record": record["run_id"],
+            "judge_card_hash": tag,
+            "judge_model": spec.judge_model,
+            "old_spec_hash": record.get("spec_hash"),
+        },
+        metrics=metrics,
+    )
+    ledger.track(line, _logger(args.mlflow_url))
     return 0
 
 
@@ -320,6 +409,21 @@ def build_parser() -> argparse.ArgumentParser:
     js.add_argument("--claude", default="claude", help="the Claude Code executable")
     js.add_argument("--concurrency", type=int, default=2)
     js.add_argument("--card-hash", help="cache namespace (default: the judge card's hash)")
+
+    jd = sub.add_parser("judge", help="calibrate, check or re-grade with the frozen judge card")
+    jsub = jd.add_subparsers(dest="judge_cmd", required=True)
+    spec_default = str(paths.repo_root() / FROZEN_DIR / "spec.toml")
+    jc = jsub.add_parser("calibrate", help="pick, grade and freeze the calibration set (once)")
+    jc.add_argument("runs", nargs="+", help="dev record run ids or folders with saved answers")
+    jc.add_argument("--seed", type=int, default=0)
+    jc.add_argument("--force", action="store_true", help="replace an existing set")
+    jc.add_argument("--claude", default="claude", help="the Claude Code executable (version)")
+    jk = jsub.add_parser("check", help="re-grade the calibration set, uncached")
+    jr = jsub.add_parser("regrade", help="re-judge a record's saved answers with the card")
+    jr.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
+    jr.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
+    for sp in (jc, jk, jr):
+        sp.add_argument("--spec", default=spec_default)
 
     pr = sub.add_parser(
         "probe", help="per fact: captured into the buffer, kept in pages (no judge)"
@@ -671,7 +775,13 @@ def main(argv: list[str] | None = None) -> int:
                 candidate_meta=cand.meta() if cand else None,
                 seeds=_parse_seeds(args.seeds),
             )
-        except (FrozenEvaluatorError, SpecError, RecordError, CandidateError) as err:
+        except (
+            FrozenEvaluatorError,
+            SpecError,
+            RecordError,
+            CandidateError,
+            judge_mod.CalibrationError,
+        ) as err:
             print(f"rsi: {err}", file=sys.stderr)
             return 2
         except subprocess.CalledProcessError as err:
@@ -704,6 +814,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "probe":
         return _probe(args)
+    if args.cmd == "judge":
+        return _judge(args)
     if args.cmd == "judge-serve":
         return _judge_serve(args)
     if args.cmd == "baseline":

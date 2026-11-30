@@ -24,6 +24,7 @@ Get = Callable[[str, dict], dict]
 EXPERIMENTS = {
     "eval": "vellum-rsi-eval",
     "probe": "vellum-rsi-eval",
+    "regrade": "vellum-rsi-eval",
     "compare": "vellum-rsi-eval",
     "gepa": "vellum-rsi-gepa",
     "optimize": "vellum-rsi-optimize",

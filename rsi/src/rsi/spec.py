@@ -42,14 +42,38 @@ class Spec:
     """`rsi compare`: the smallest noise band; a category's band is max(floor, seed spread)."""
     gate_min_seeds: int = 2
     """`rsi compare`: fewer paired seeds than this is refused."""
+    judge_card: dict = field(default_factory=dict)
+    """The judge card (`[judge] card = "judge-card.toml"`), every field; empty for a v1 spec."""
+    judge_card_hash: str = ""
 
     def hash(self) -> str:
-        """Stable over field order and formatting of the TOML file."""
-        blob = json.dumps(asdict(self), sort_keys=True).encode()
+        """Stable over field order and formatting of the TOML file. The judge card is part of it,
+        so records judged differently never compare; a v1 spec (no card) keeps its old hash."""
+        data = asdict(self)
+        if not self.judge_card:
+            data.pop("judge_card")
+            data.pop("judge_card_hash")
+        blob = json.dumps(data, sort_keys=True).encode()
         return hashlib.sha256(blob).hexdigest()[:16]
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def card_hash(card: dict) -> str:
+    """Stable over field order and formatting of the judge card file."""
+    return hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def load_card(path: str | Path) -> dict:
+    try:
+        card = tomllib.loads(Path(path).read_text())
+    except FileNotFoundError:
+        raise SpecError(f"no judge card at {path}") from None
+    for key in ("model", "base_url", "calibration"):
+        if key not in card:
+            raise SpecError(f"judge card {path} is missing {key!r}")
+    return card
 
 
 def load_spec(path: str | Path) -> Spec:
@@ -58,8 +82,12 @@ def load_spec(path: str | Path) -> Spec:
     except FileNotFoundError:
         raise SpecError(f"no spec at {path}") from None
     try:
-        s, j, e = data["slice"], data["judge"], data["evaluator"]
+        s, j, e = data["slice"], dict(data["judge"]), data["evaluator"]
         g = data.get("gate", {})
+        card: dict = {}
+        if "card" in j:
+            card = load_card(Path(path).parent / j["card"])
+            j = {"model": card["model"], "base_url": card["base_url"]}
         spec = Spec(
             split=s["split"],
             categories=list(s["categories"]),
@@ -75,6 +103,8 @@ def load_spec(path: str | Path) -> Spec:
             gate_margin=float(g.get("margin", 0.05)),
             gate_noise_floor=float(g.get("noise_floor", 0.02)),
             gate_min_seeds=int(g.get("min_seeds", 2)),
+            judge_card=card,
+            judge_card_hash=card_hash(card) if card else "",
         )
     except KeyError as err:
         raise SpecError(f"spec {path} is missing {err}") from None

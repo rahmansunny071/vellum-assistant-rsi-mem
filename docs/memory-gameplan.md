@@ -269,7 +269,7 @@ Today each category gets 6 questions per seed, so one question moves a score by 
 disagree by up to 0.33. That is too coarse to report progress. Spec v2 lands in a PR of its own,
 because the evaluator is frozen.
 
-| Field | v1 (now) | v2 (proposed) |
+| Field | v1 | v2 (`rsi/eval/spec.toml`, #54) |
 |---|---|---|
 | Categories | 4 | the 3 targets + abstention |
 | Dev personas | 3 | **6** |
@@ -300,14 +300,16 @@ can't be compared or gated. The card pins:
 
 Two things guard the freeze:
 
-- **A calibration check at the start of every eval.** The judge re-grades the calibration set.
-  Under 95% agreement with the frozen verdicts, the run stops. That catches silent model drift
-  behind a fixed ID, or a CLI change.
-- **A verdict cache** keyed by (judge card hash, question id, answer hash). Re-scoring the same
-  answers never calls the judge again, and a changed judge can't mix into old numbers.
+- **A calibration check at the start of every eval.** The judge re-grades the calibration set,
+  bypassing the verdict cache. Under 95% agreement with the frozen verdicts, the run stops. That
+  catches silent model drift behind a fixed ID, or a CLI change (`rsi judge check`).
+- **A verdict cache** keyed by (judge card hash, request hash). The request is the rendered judge
+  prompt, which holds the question, the gold answer and the reply. Re-scoring the same answers
+  never calls the judge again, and a changed judge can't mix into old numbers.
 
 Changing the card is a spec change: its own PR, then every anchor is re-judged from saved
-answers. The judge prompts and answers are kept, so re-judging needs no rebuild.
+answers (`rsi judge regrade`). The judge prompts and answers are kept, so re-judging needs no
+rebuild. `rsi/README.md` ("The judge card", "`rsi judge`") has the commands and fields.
 
 **One judge for everything.** The frozen Opus judge **replaces the `qwen3:30b-a3b` judge in
 `rsi/eval/spec.toml`** (the `[judge]` table points at the judge card instead). It grades every

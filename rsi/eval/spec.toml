@@ -1,18 +1,20 @@
 # The frozen evaluator: every score record names this file's hash, and two records are compared
 # only when the hashes match. Change it only in a PR of its own (CLAUDE.md: the evaluator is frozen).
+# Spec v2 (docs/memory-gameplan.md 4.1): option A categories, 6 personas x 3 questions x 3 seeds,
+# graded by the frozen Opus judge card.
 
 [slice]
 split = "dev"                 # convomem_arena.data.persona_split; never "test" while tuning
+# Targets: user_facts, changing_facts, preferences. Guardrail: abstention.
 categories = ["changing_facts", "abstention", "preferences", "user_facts"]
-personas = 3                  # the first N personas of the split, in sorted order
-per_category = 2
+personas = 6                  # the first N personas of the split, in sorted order (6 dev, 6 test)
+per_category = 3
 history_size = 16
 max_evidence = 2
 seeds = [0, 1, 2]
 
 [judge]
-model = "qwen3:30b-a3b"       # local Ollama; no paid endpoints
-base_url = "http://127.0.0.1:11434/v1"
+card = "judge-card.toml"      # model, route and settings come from the card; its hash is in ours
 
 [evaluator]
 # convomem-arena is the scorer. Records refuse a summary.json from another version.

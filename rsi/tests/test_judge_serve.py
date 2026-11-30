@@ -153,3 +153,35 @@ def test_claude_command_pins_the_model_and_turns_tools_off():
     assert cmd[cmd.index("--tools") + 1] == ""
     assert cmd[cmd.index("--setting-sources") + 1] == ""
     assert "--strict-mcp-config" in cmd and cmd[cmd.index("--output-format") + 1] == "json"
+
+
+def test_nocache_route_neither_reads_nor_writes_the_cache(tmp_path):
+    runner = FakeRunner(ok("RIGHT"), ok("WRONG"), ok("RIGHT"))
+    j = judge(tmp_path, runner)
+    assert j.complete(REQUEST)["rsi"]["cached"] is False
+    fresh = j.complete(REQUEST, use_cache=False)
+    assert fresh["choices"][0]["message"]["content"] == "WRONG"
+    assert j.complete(REQUEST)["choices"][0]["message"]["content"] == "RIGHT"  # cache kept
+    server = make_server(judge(tmp_path / "s", FakeRunner(ok(), ok())), port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for path in ("/nocache/v1/chat/completions", "/nocache/v1/chat/completions"):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{server.server_port}{path}",
+                json.dumps(REQUEST).encode(),
+                {"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                assert json.loads(resp.read())["rsi"]["cached"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_card_settings_reach_the_command():
+    cmd = claude_command(effort="low", thinking=False)
+    assert cmd[cmd.index("--effort") + 1] == "low"
+    settings = json.loads(cmd[cmd.index("--settings") + 1])
+    assert settings == {"disableAllHooks": True, "alwaysThinkingEnabled": False}
+    assert "--effort" not in claude_command()

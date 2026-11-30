@@ -1,0 +1,34 @@
+# The frozen judge (docs/memory-gameplan.md 4.1). Every field is part of the spec hash, so a record
+# judged by a different card never compares or gates. Change it only in a PR of its own, then
+# re-grade the anchors from their saved answers (`rsi judge regrade`).
+schema = 1
+model = "claude-opus-5-5"       # Opus 5.5, never the `opus` alias
+route = "rsi judge-serve"       # loopback shim over Claude Code on the subscription; no paid API
+base_url = "http://127.0.0.1:8765/v1"
+# `claude --version` on the machine that grades. `rsi judge-serve` refuses to start on another
+# version once this is set (set together with the calibration hash after `rsi judge calibrate`).
+claude_code_version = ""
+convomem_arena_version = "0.1.4"
+effort = "low"                  # `claude --effort`
+thinking = false                # MAX_THINKING_TOKENS=0 and alwaysThinkingEnabled false
+max_output_tokens = "cli-default"   # Claude Code exposes no output cap or temperature
+temperature = "cli-default"
+verdict_parser = "convomem_arena.judges.parse_right_wrong"
+
+# sha256 of each official ConvoMem judge prompt in the pinned convomem-arena
+# (`python -m convomem_arena.vellum_eval.grade --prompt-hashes`).
+[prompts]
+ABSTENTION_PROMPT = "dd0d4a047cb0aa1ffb2359eb5362dc1012303af5ca9b53a9812c731ae2a64062"
+DEFAULT_PROMPT = "88411707ed087f6195f4b3b4934d7fc402e91916cc18edfdcbb016c1326874d2"
+RUBRIC_PROMPT = "60aae2cd12a1b7d8c499fede8c1d7c24739b075621a9f298a5e5c565f81cd594"
+USER_FACTS_MULTI_PROMPT = "864b170181ae82a0feb2372f6e5c6f514aa4fac7f40545989b688e20616bbda2"
+USER_FACTS_SINGLE_PROMPT = "daf530b51b72fc4023cd69377265a0815906ee3f735acd2f7e5e179c9187997d"
+
+# 40 fixed dev (question, answer, reply) items with verdicts frozen when the card was created, kept
+# at ~/.vellum-rsi/judge/calibration.jsonl (synthetic ConvoMem text, never committed). Every
+# `rsi eval` re-grades them, uncached, and stops below `agreement_min`. Empty sha256: not yet
+# calibrated, and `rsi eval` refuses to run with this card.
+[calibration]
+items = 40
+agreement_min = 0.95
+sha256 = ""
