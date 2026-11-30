@@ -159,6 +159,19 @@ are rebuilt.
 The Claude side needs the `claude-code` provider's open tool use (#56): `mainAgent`,
 `memoryRetrospective` and `memoryV2Consolidation` all offer tools.
 
+### `rsi smoke --profile <p>`: can one model drive the memory agents?
+
+`rsi smoke --profile small --instance <test instance> --source <checkout> [--seed N]` runs one dev
+persona at one seed (the spec's first unless `--seed`) with every call site above, and the main
+agent, on that profile. It goes through the normal `rsi eval` path (judge check, Opus-judged
+record, ledger) and then the probe, and writes `smoke.json` next to `record.json` with counts,
+rates and times only: retrospectives done of wanted, buffer entries before consolidation (what the
+retrospectives captured with `remember`), concept pages, unanswered questions, judged accuracy,
+capture and write rates, and the build, retrospective, consolidation and ask seconds. The ledger
+gets a `<run>-smoke` entry with the profile's provider and model. A build with no retrospective or
+no concept page is `stalled` and exits 1; snapshots are never cached for a smoke run. Phase 2 uses
+it to pick the `small` profile (#57).
+
 ## `rsi gepa`: evolve a memory prompt
 
 ```bash

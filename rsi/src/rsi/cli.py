@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from pathlib import Path
 from rsi import baseline, callsites, gitstate, judge_serve, ledger, mlflow, paths
 from rsi import judge as judge_mod
 from rsi import probe as probe_mod
+from rsi import smoke as smoke_mod
 from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
@@ -437,6 +439,16 @@ def build_parser() -> argparse.ArgumentParser:
     csp.add_argument("--out", help="folder (default: ~/.vellum-rsi/candidates/callsites)")
     csp.add_argument("--force", action="store_true", help="replace differing candidate files")
 
+    sm = sub.add_parser("smoke", help="can one profile drive every memory call site? (1 persona)")
+    sm.add_argument("--profile", required=True, help="a profile in eval/profiles.toml")
+    sm.add_argument("--instance", required=True, help="a dedicated, freshly hatched test instance")
+    sm.add_argument("--source", required=True, help="vellum-assistant checkout for vellum_eval")
+    sm.add_argument("--spec", default=str(paths.repo_root() / FROZEN_DIR / "spec.toml"))
+    sm.add_argument("--seed", type=int, help="one of the spec's seeds (default: its first)")
+    sm.add_argument("--local-root", help="local ConvoMem-layout dataset folder")
+    sm.add_argument("--clean-bundle", default=str(paths.rsi_home() / "eval" / "baseline.vbundle"))
+    sm.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
+
     b = sub.add_parser("baseline", help="show, set or roll back the current baseline")
     bsub = b.add_subparsers(dest="action", required=True)
     bsub.add_parser("show")
@@ -778,6 +790,57 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
     )
 
 
+def _smoke(args: argparse.Namespace) -> int:
+    """One persona, one seed, every call site on one profile: counts, rates and times."""
+    try:
+        spec = dataclasses.replace(load_spec(args.spec), personas=1, persona_list=[])
+        seed = args.seed if args.seed is not None else spec.seeds[0]
+        spec = dataclasses.replace(spec, seeds=[seed])
+        cand = smoke_mod.smoke_candidate(args.profile)
+        args.no_snapshot_cache = True
+        runner = make_runner(args, cand)
+    except (SpecError, CandidateError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    run_id = new_run_id()
+    run_root = paths.rsi_home() / "runs" / run_id
+    try:
+        path = evaluate(
+            spec,
+            runner,
+            repo=paths.repo_root(),
+            candidate=cand.id,
+            parent=cand.parent,
+            candidate_meta=cand.meta(),
+            run_id=run_id,
+        )
+    except (FrozenEvaluatorError, RecordError, judge_mod.CalibrationError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    except subprocess.CalledProcessError as err:
+        summary = smoke_mod.stalled_summary(args.profile, f"vellum_eval exit {err.returncode}")
+    else:
+        record = load_record(path)
+        ledger.track(ledger.record_entry(record, run_root), _logger(args.mlflow_url))
+        try:
+            probe = probe_mod.probe(run_root)
+        except (RuntimeError, OSError) as err:
+            print(f"rsi: probe failed: {err}", file=sys.stderr)
+            probe = None
+        summary = smoke_mod.summarize(run_root, args.profile, record, probe)
+    run_root.mkdir(parents=True, exist_ok=True)
+    (run_root / "smoke.json").write_text(json.dumps(summary, indent=1, sort_keys=True))
+    params = {"profile": args.profile, "spec_hash": spec.hash(), "seed": seed}
+    params |= {k: str(v) for k, v in cand.profiles[args.profile].items()}
+    line = ledger.entry(
+        "smoke", f"{run_id}-smoke", run_root, params=params, metrics=smoke_mod.metrics(summary)
+    )
+    ledger.track(line, _logger(args.mlflow_url))
+    print(smoke_mod.format_smoke(summary))
+    print(f"smoke: {run_root / 'smoke.json'}")
+    return 1 if summary.get("stalled") else 0
+
+
 def _callsites(args: argparse.Namespace) -> int:
     out = Path(args.out).expanduser() if args.out else paths.rsi_home() / "candidates" / "callsites"
     try:
@@ -854,6 +917,8 @@ def main(argv: list[str] | None = None) -> int:
         return _judge(args)
     if args.cmd == "judge-serve":
         return _judge_serve(args)
+    if args.cmd == "smoke":
+        return _smoke(args)
     if args.cmd == "callsites":
         return _callsites(args)
     if args.cmd == "baseline":
