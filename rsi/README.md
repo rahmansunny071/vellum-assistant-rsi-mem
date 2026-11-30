@@ -172,6 +172,27 @@ gets a `<run>-smoke` entry with the profile's provider and model. A build with n
 no concept page is `stalled` and exits 1; snapshots are never cached for a smoke run. Phase 2 uses
 it to pick the `small` profile (#57).
 
+### `rsi report anchors` and `rsi report callsites`: the phase 2 tables
+
+`rsi report anchors --small <run> --claude <run>` reads two finished records (run ids or folders)
+and writes `report.json` and `report.md` to `~/.vellum-rsi/reports/report-anchors-<id>/` (or
+`--out`). Per category: each anchor's accuracy, the gap (Claude minus small), and the noise band
+(the larger of the two runs' per-seed spreads, at least the spec's `gate_noise_floor`). It also
+lists each run's per-seed accuracy, the probe's capture and write rates (when `rsi probe` ran) and
+the `rsi diagnose` labels (when it ran). A target category (`user_facts`, `changing_facts`,
+`preferences`) where Claude is not above small beyond noise is flagged, and so is the
+`abstention` guardrail when Claude is below small beyond noise.
+
+`rsi report callsites --small <run> --claude <run> --run s-retro=<run> --run c-retro=<run> ...`
+adds the swap runs from `rsi callsites plan`. An `s-` run gets the share of each gap it closes,
+(acc - acc_small) / (acc_claude - acc_small); a `c-` run gets the share it loses,
+(acc_claude - acc) / (acc_claude - acc_small). The share is left out (`-`) where the anchor gap is
+within noise. Swaps don't add up, so the table is a ranking aid, not a decomposition.
+
+Both refuse runs whose spec hash, split, personas or seeds differ, hold aggregates only (no
+questions, answers or memory content), and add a `report` entry to the ledger and MLflow with the
+run ids as params and the accuracies, gaps and shares as metrics.
+
 ## `rsi gepa`: evolve a memory prompt
 
 ```bash
