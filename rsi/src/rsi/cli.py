@@ -10,7 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
-from rsi import baseline, gitstate, ledger, mlflow, paths
+from rsi import baseline, gitstate, judge_serve, ledger, mlflow, paths
 from rsi import probe as probe_mod
 from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
@@ -134,6 +134,31 @@ def _record_root(run: str) -> Path | None:
         print(f"rsi: no record.json for {run}", file=sys.stderr)
         return None
     return run_root
+
+
+def _judge_serve(args) -> int:
+    judge = judge_serve.Judge(
+        runner=judge_serve.claude_runner(args.claude),
+        card_hash=args.card_hash or judge_serve.default_card_hash(),
+        concurrency=args.concurrency,
+    )
+    try:
+        server = judge_serve.make_server(judge, args.host, args.port)
+    except ValueError as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    host = f"[{args.host}]" if ":" in args.host else args.host
+    print(
+        f"judge: http://{host}:{server.server_port}/v1 ({judge_serve.JUDGE_MODEL}, "
+        f"card {judge.card_hash[:12]}, cache {judge.cache_dir})"
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
 
 
 def _probe(args) -> int:
@@ -286,6 +311,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("diagnose", help="label each wrong answer with where memory failed")
     d.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
+
+    js = sub.add_parser(
+        "judge-serve", help="serve the frozen Opus 5.5 judge over Claude Code on loopback"
+    )
+    js.add_argument("--host", default="127.0.0.1", help="loopback address (default 127.0.0.1)")
+    js.add_argument("--port", type=int, default=8765)
+    js.add_argument("--claude", default="claude", help="the Claude Code executable")
+    js.add_argument("--concurrency", type=int, default=2)
+    js.add_argument("--card-hash", help="cache namespace (default: the judge card's hash)")
 
     pr = sub.add_parser(
         "probe", help="per fact: captured into the buffer, kept in pages (no judge)"
@@ -670,6 +704,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "probe":
         return _probe(args)
+    if args.cmd == "judge-serve":
+        return _judge_serve(args)
     if args.cmd == "baseline":
         return _baseline(args)
     if args.cmd == "mlflow":
