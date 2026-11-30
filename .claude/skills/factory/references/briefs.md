@@ -263,9 +263,13 @@ names as approved, with a link to the approval, and never treat your own judgeme
 Read: <brief-file-abs-path> (brainstorm conclusions and the breakdown), CLAUDE.md,
 <repo-abs-path>/.claude/skills/factory/references/issue-format.md, and the code the issue touches.
 
-Write the issue for slug "<slug>": <title>. Goal: <goal>. Depends on: <slugs/#numbers or "none">.
-Areas: <areas>. Size: <S/M>. Tier: <standard/critical>. Improvement: <yes/no>.
+Write the issue for slug "<slug>": <title>. Problem: <why it's needed, with the evidence>. Goal: <goal>.
+Depends on: <slugs/#numbers or "none">. Areas: <areas>. Size: <S/M>. Tier: <standard/critical>.
+Improvement: <yes/no>.
 Refer to not-yet-created issues as {{slug}}. Don't invent facts; mark open points as open.
+The body must have non-empty "### Background / problem", "### What to fix" and "### Acceptance criteria"
+sections. Check it with `python3 <repo-abs-path>/.claude/skills/factory/scripts/lanes.py spec-check
+--body-file <your body file>` and fix it until it prints "ok".
 
 End with exactly:
 RESULT

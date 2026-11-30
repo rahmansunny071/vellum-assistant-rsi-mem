@@ -2,22 +2,28 @@ name: Factory task
 description: Work for the agent factory (the factory skill picks it up)
 body:
   - type: textarea
-    id: goal
+    id: background
     attributes:
-      label: Goal
-      description: What should be true when this is done? User-visible behavior.
+      label: Background / problem
+      description: What is wrong or missing today, and why it matters. Link the evidence (PR, doc, review thread, measurement).
+    validations: { required: true }
+  - type: textarea
+    id: what_to_fix
+    attributes:
+      label: What to fix
+      description: What should be true when this is done? User-visible behavior, and the agreed approach if there is one.
+    validations: { required: true }
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable "- [ ]" bullets a reviewer can tick off. Offline-testable where possible.
     validations: { required: true }
   - type: textarea
     id: context
     attributes:
       label: Context & pointers
       description: Relevant modules, specs, docs, prior issues.
-  - type: textarea
-    id: acceptance
-    attributes:
-      label: Acceptance criteria
-      description: Checkable bullets. Offline-testable where possible.
-    validations: { required: true }
   - type: textarea
     id: out_of_scope
     attributes:

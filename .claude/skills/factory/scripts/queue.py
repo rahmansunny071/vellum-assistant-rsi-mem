@@ -16,6 +16,10 @@ Per lane, the state of its **current** issue (the first open sub-issue) decides 
 - blocked: factory:blocked
 - waiting: open dependencies (its own or the lane's)
 
+An issue whose body lacks a non-empty "Background / problem", "What to fix" or "Acceptance criteria"
+section is marked `needs spec` (`missing_sections` in `--json`): refine it before planning it
+(`references/issue-format.md`). The mark doesn't change its state.
+
 Issues not in any lane are listed separately with the same states (repos without lanes keep working).
 The "Documentation tech-debt" tracking issue is never work itself and is left out; its open sub-issues
 (doc todos, labelled `improvement`) are listed with the issues outside lanes.
@@ -67,6 +71,50 @@ _CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", 
 ReplyInfo = tuple[int, bool]
 
 
+# The three sections every factory issue has (`references/issue-format.md`). The same check is in
+# lanes.py (`spec-check`) and queue.py (`needs spec`); keep them identical.
+REQUIRED_SECTIONS = ("Background / problem", "What to fix", "Acceptance criteria")
+_SECTION_ALIASES = {
+    "background / problem": 0,
+    "background/problem": 0,
+    "background": 0,
+    "problem": 0,
+    "what to fix": 1,
+    "what should be fixed": 1,
+    "acceptance criteria": 2,
+}
+_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+_EMPTY_FILLERS = re.compile(r"<!--.*?-->|_no response_", re.IGNORECASE | re.DOTALL)
+StrList = list[str]  # an alias, so no type hint ends in a double "]"
+
+
+def missing_sections(body: str | None) -> list[str]:
+    """The required sections that `body` lacks or leaves empty, in the canonical order."""
+    found: dict[int, StrList] = {}
+    current: int | None = None
+    level = 0
+    for line in (body or "").splitlines():
+        m = _HEADING.match(line)
+        if m:
+            name = " ".join(m.group(2).strip().rstrip(":").lower().split())
+            if name in _SECTION_ALIASES:
+                current, level = _SECTION_ALIASES[name], len(m.group(1))
+                found.setdefault(current, [])
+                continue
+            if current is not None and len(m.group(1)) <= level:
+                current = None
+            elif current is not None:
+                found[current].append(line)  # a sub-heading inside a section is content
+            continue
+        if current is not None:
+            found[current].append(line)
+    return [
+        name
+        for i, name in enumerate(REQUIRED_SECTIONS)
+        if not _EMPTY_FILLERS.sub("", "\n".join(found.get(i, []))).strip()
+    ]
+
+
 @dataclass
 class Issue:
     number: int
@@ -76,6 +124,7 @@ class Issue:
     open_dependencies: list[int] = field(default_factory=list)
     improvement: bool = False
     pr: int | None = None
+    missing_sections: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -151,7 +200,14 @@ def classify(
     else:
         state = "ready"
     return Issue(
-        number, issue["title"], state, priority(labels), waiting_on, IMPROVEMENT in labels, pr
+        number,
+        issue["title"],
+        state,
+        priority(labels),
+        waiting_on,
+        IMPROVEMENT in labels,
+        pr,
+        missing_sections(issue.get("body")),
     )
 
 
@@ -459,6 +515,8 @@ def render(lanes: list[Lane], loose: list[Issue], slots: int, pool: dict | None 
             if lane.state == "waiting":
                 waits = lane.current.open_dependencies if lane.current else lane.lane_dependencies
                 extra = "  (waits on " + ", ".join(f"#{d}" for d in waits) + ")"
+            if lane.current and lane.current.missing_sections:
+                extra += "  (needs spec)"
             lines.append(
                 f"{'#' + str(lane.number):>6}  P{lane.priority:<2}  {lane.state:<8}  {cur:<9}  "
                 f"{then:<16}  {lane.title}{extra}"
@@ -467,7 +525,9 @@ def render(lanes: list[Lane], loose: list[Issue], slots: int, pool: dict | None 
         lines.append("")
         lines.append(f"Lanes in parallel: {slots}")
         work = [
-            f"lane #{lane.number} → #{lane.current.number} ({lane.state})"
+            f"lane #{lane.number} → #{lane.current.number} ({lane.state}"
+            + (", needs spec: refine it first" if lane.current.missing_sections else "")
+            + ")"
             for lane in now
             if lane.current
         ]
@@ -486,6 +546,7 @@ def render(lanes: list[Lane], loose: list[Issue], slots: int, pool: dict | None 
         lines.append("Not in a lane:")
         for issue in loose_listed:
             mark = " (improvement)" if issue.improvement else ""
+            mark += " (needs spec)" if issue.missing_sections else ""
             lines.append(
                 f"{'#' + str(issue.number):>6}  P{issue.priority:<2}  {issue.state:<8}  "
                 f"{issue.title}{mark}"
@@ -524,7 +585,11 @@ def payload(lanes: list[Lane], loose: list[Issue], slots: int, pool: dict | None
 
 
 def _self_test() -> None:
-    def iss(n, title="t", state="OPEN", labels=(), body=""):
+    spec = (
+        "### Background / problem\nwhy\n### What to fix\nwhat\n### Acceptance criteria\n- [ ] x\n"
+    )
+
+    def iss(n, title="t", state="OPEN", labels=(), body=spec):
         return {
             "number": n,
             "title": title,
@@ -537,7 +602,7 @@ def _self_test() -> None:
         iss(1, state="CLOSED"),
         # lane A (P0): 4 then 6; 4 is ready
         iss(10, "Lane A", labels=("lane", "P0")),
-        iss(4, "sts writer", labels=("P0",), body="- Depends on #1 (model)."),
+        iss(4, "sts writer", labels=("P0",), body=spec + "- Depends on #1 (model)."),
         iss(6, "upload", labels=("P1",)),
         # lane B (P1): 5 then 8; 5 asked the maintainer
         iss(11, "Lane B", labels=("lane", "P1")),
@@ -547,7 +612,7 @@ def _self_test() -> None:
         iss(12, "Lane C", labels=("lane",)),
         iss(7, "openrouter"),
         # lane D (P3): waits as a whole on lane A
-        iss(13, "Lane D", labels=("lane", "P3"), body="Depends on #10"),
+        iss(13, "Lane D", labels=("lane", "P3"), body=spec + "Depends on #10"),
         iss(17, "hardening", labels=("improvement",)),
         # a finished lane
         iss(14, "Lane E", labels=("lane", "P1")),
@@ -594,6 +659,19 @@ def _self_test() -> None:
     assert has_new_reply([done_thread], [], me)
     assert not has_new_reply([{"comments": [{"author": bot, "createdAt": "1"}]}], [], me)
     assert "Work now: lane #10 → #4 (ready)" in render(lanes, loose, 1)
+    # an issue without the three sections is marked "needs spec"; its state doesn't change
+    stub = [dict(i, body="### Goal\nstub") if i["number"] in (4, 30) else i for i in issues]
+    lanes5, loose5 = plan(stub, subs, native_deps={7: [4]})
+    by5 = {lane.number: lane for lane in lanes5}
+    assert by5[10].state == "ready", by5[10]
+    assert by5[10].current.missing_sections == list(REQUIRED_SECTIONS), by5[10]
+    out5 = render(lanes5, loose5, 1)
+    assert "#4 (ready, needs spec: refine it first)" in out5, out5
+    assert "loose (needs spec)" in out5, out5
+    assert payload(lanes5, loose5, 1)["not_in_a_lane"][0]["missing_sections"] == list(
+        REQUIRED_SECTIONS
+    )
+    assert by[10].current.missing_sections == [], by[10]
     # ready-to-merge: state "merge", no slot used, outranks ready, lane's later issues wait
     merge_issues = [
         iss(50, "Lane M", labels=("lane",)),
