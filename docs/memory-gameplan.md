@@ -303,20 +303,23 @@ Two things guard the freeze:
 Changing the card is a spec change: its own PR, then every anchor is re-judged from saved
 answers. The judge prompts and answers are kept, so re-judging needs no rebuild.
 
-Every reported number (upper bound, every
-small-model stage) uses the Opus judge on spec v2. For GEPA's inner loop and RL rewards, where
-thousands of judgements would burn the subscription, use the cheap signals in 4.2 and a local
-judge. Only finalists and stage reports go through Opus.
+**One judge for everything.** The frozen Opus judge **replaces the `qwen3:30b-a3b` judge in
+`rsi/eval/spec.toml`** (the `[judge]` table points at the judge card instead). It grades every
+eval: the upper bound, every small-model stage, every `rsi eval` behind the gate, GEPA's scored
+candidates, the judged pairs for DPO (#18), and `rsi eval-model` for adapters. No step uses a
+second judge, so the signal a tuner optimizes and the score we report can't drift apart. The
+verdict cache keeps the subscription cost down, because an answer is only ever judged once.
+Where no judge is needed at all (capture and write probes, `exact_match`), those signals are
+used as well, but never instead of the judge for a reported number.
 
-### 4.2 Cheap signals for inner loops
+### 4.2 Signals
 
 | Signal | What it measures | Judge? |
 |---|---|---|
 | Capture probe | share of evidence facts in the buffer after the retrospectives (the PR #47 check, made a command) | no |
 | Write probe | share of evidence facts in concept pages after consolidation | no |
 | `exact_match` | answer contains the gold fact (`user_facts`, `changing_facts`) | no |
-| Local judge (`qwen3:30b-a3b`) | RIGHT/WRONG for preferences and abstention | local |
-| Opus judge | the reported score | subscription |
+| Frozen Opus judge | RIGHT/WRONG for every category: every eval, GEPA candidate, DPO pair and reported score | subscription, cached per answer |
 
 ### 4.3 The progress metric: gap closed
 
@@ -396,12 +399,19 @@ the result is REJECT.
 - Merge PR #47. Land spec v2 in its own PR: 6 + 6 personas, 3 questions per category, the chosen
   categories, Qdrant reset per persona (convomem-arena #59).
 - Add the capture and write probes as `rsi` commands over existing snapshots.
+- **Re-grade the 0.60 M4 baseline with the frozen Opus judge.** This works from the saved
+  `answers.jsonl` of the two baseline runs, with no rebuild. Record it next to the qwen-judged
+  numbers, with the per-category agreement between the two judges. From then on, the
+  Opus-judged number is the baseline. (It needs the phase 1 judge shim, so this step runs as
+  soon as that lands.)
 - Experiment tracking (4.5): fix Vellum #42 (MLflow 405), add the run ledger, `rsi mlflow sync`
   and `rsi export`, set up nightly backups, and backfill the M4 runs.
 
 **Accept when:**
 - spec v2 is merged with its hash
 - the probes reproduce the PR #47 counts on the v1 builds
+- the M4 baseline has an Opus-judged score per category, recorded with the judge card hash and
+  the agreement with the qwen judge
 - #59 and #42 are closed
 - with the MLflow server stopped, a new eval still finishes and writes its ledger line, and
   after a restart `rsi mlflow sync` logs it
@@ -420,8 +430,8 @@ the result is REJECT.
 
 **Accept when:** on a fresh test instance with synthetic data, a retrospective on Sonnet calls
 `remember`, a consolidation on Sonnet writes a page, a chat turn on Sonnet answers with a v3
-injection, and the shim's judge agrees with the qwen judge's verdict format on 20 sample
-answers. The calls per build and the wall time per build are recorded.
+injection, and the shim returns parseable RIGHT/WRONG verdicts on the judge card's calibration set,
+which then becomes the frozen reference. The calls per build and the wall time per build are recorded.
 
 ### Phase 2: the two anchors (about 3 to 4 nights)
 
@@ -538,7 +548,7 @@ report shows gap closed per stage.
 - Whether `gpt-oss:20b` can be fine-tuned on a 48 GB Mac with MLX.
 - How big the gap between the small model and Claude is. If it's small, training matters less
   than prompts.
-- Whether the Opus judge and the qwen judge disagree enough to change past conclusions. The M4
-  baseline should be re-judged with Opus once the shim exists.
+- Whether the Opus judge and the qwen judge disagree enough to change past conclusions. Phase 0
+  re-grades the M4 baseline to find out.
 - Whether distilled capture generalizes to personas outside ConvoMem's style. Only the
   report-only personal split (D4) can tell.
