@@ -643,6 +643,25 @@ judge-equals-answerer confound was small on this run. From spec v2 on, every rep
 the Opus card, and the M4 baseline to compare against is 0.56. (The M4 run also predates the
 per-persona vector index reset of convomem-arena#59.)
 
+## Small-model smoke test (2026-11-30, #57)
+
+`rsi smoke --profile <p>`: one dev persona, seed 0, 17 conversations and 12 questions, every call
+site (the main agent and the five memory sites) on one local Ollama model, Opus-judged. Aggregates
+only.
+
+| Profile (Ollama tag) | Retrospectives | Buffer entries | Concept pages | Ask errors | Accuracy | Capture / write | Wall time | Result |
+|---|---|---|---|---|---|---|---|---|
+| `qwen3-4b` (`qwen3:4b-instruct-2507-q4_K_M`) | 17 / 17 | 0 | 0 | 1 / 12 | 0.25 | 0.00 / 0.00 | 24 min | stalled: never called `remember` |
+| `qwen3-1-7b` (`qwen3:1.7b`) | 17 / 17 | 46 | 0 | not reached | - | - | 66 min | stalled: consolidation wrote no page in 60 min |
+| `gpt-oss-20b` (`gpt-oss:20b`) | 17 / 17 | 122, 37 left | 6 | not reached | - | - | 73 min | stalled: some `file_write` calls failed, it fell back to the shell, the buffer never drained |
+| `qwen3-30b` (`qwen3:30b-a3b`) | 17 / 17 | 78 | 5 | 1 / 12 | 0.42 | 0.50 / 0.17 | 45 min | works |
+
+No run logged a dropped tool call or a tool-JSON parse fallback (those are `claude-code`
+paths). **Pick: `qwen3:30b-a3b`** (30B total, about 3B active per token), the only candidate
+that finishes a build. It stays the `small` profile. gpt-oss-20b is the closest miss: it writes
+pages but uses the shell when a file tool call fails. That failure is something phase 3 training
+or the consolidation prompt could address, so it is a candidate to revisit, not a dead end.
+
 ## Decisions (2026-11-15)
 
 - **Model access: Claude Code only.** Every call site, including automated eval and

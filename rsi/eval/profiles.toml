@@ -11,8 +11,8 @@ provider = "claude-code"
 model = "claude-haiku-5-5"    # Haiku 5.5
 
 [small]
-# The small open model of phase 2 on local Ollama. Until the tool-use smoke test (#57) picks it,
-# this is the eval instance's current model.
+# The small open model of phase 2 on local Ollama: the smallest candidate that finished a build in
+# the tool-use smoke test (#57, docs/vellum-rsi-plan.md "Small-model smoke test").
 provider = "ollama"
 model = "qwen3:30b-a3b"
 
