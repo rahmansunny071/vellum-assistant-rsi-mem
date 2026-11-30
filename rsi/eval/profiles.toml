@@ -1,0 +1,17 @@
+# LLM profiles a candidate's [models] table can route a call site to (docs/memory-gameplan.md
+# phase 2). Each table is written to the instance as `llm.profiles.<name>` after every restore, so
+# it is part of the eval setup: change it in a PR of its own. Every field goes to Vellum as is.
+
+[claude-sonnet]
+provider = "claude-code"      # Claude Code on the maintainer's subscription; no paid API
+model = "claude-sonnet-5-5"   # Sonnet 5.5, the full ID, never an alias
+
+[claude-haiku]
+provider = "claude-code"
+model = "claude-haiku-5-5"    # Haiku 5.5
+
+[small]
+# The small open model of phase 2 on local Ollama. Until the tool-use smoke test (#57) picks it,
+# this is the eval instance's current model.
+provider = "ollama"
+model = "qwen3:30b-a3b"

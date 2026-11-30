@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from rsi import baseline, gitstate, judge_serve, ledger, mlflow, paths
+from rsi import baseline, callsites, gitstate, judge_serve, ledger, mlflow, paths
 from rsi import judge as judge_mod
 from rsi import probe as probe_mod
 from rsi.candidate import Candidate, CandidateError, load_candidate
@@ -431,6 +431,12 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
     pr.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
+    cs = sub.add_parser("callsites", help="per-call-site model swap candidates (phase 2c)")
+    cssub = cs.add_subparsers(dest="callsites_cmd", required=True)
+    csp = cssub.add_parser("plan", help="write the anchor and swap candidate folders")
+    csp.add_argument("--out", help="folder (default: ~/.vellum-rsi/candidates/callsites)")
+    csp.add_argument("--force", action="store_true", help="replace differing candidate files")
+
     b = sub.add_parser("baseline", help="show, set or roll back the current baseline")
     bsub = b.add_subparsers(dest="action", required=True)
     bsub.add_parser("show")
@@ -772,6 +778,21 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
     )
 
 
+def _callsites(args: argparse.Namespace) -> int:
+    out = Path(args.out).expanduser() if args.out else paths.rsi_home() / "candidates" / "callsites"
+    try:
+        folders = callsites.write_plan(out, force=args.force)
+    except (FileExistsError, CandidateError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    for folder in folders:
+        models = load_candidate(folder).models
+        on_small = sorted(s for s, p in models.items() if p == callsites.SMALL)
+        print(f"{folder.name:14} small: {', '.join(on_small) or '-'}")
+    print(f"candidates: {out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "eval":
@@ -833,6 +854,8 @@ def main(argv: list[str] | None = None) -> int:
         return _judge(args)
     if args.cmd == "judge-serve":
         return _judge_serve(args)
+    if args.cmd == "callsites":
+        return _callsites(args)
     if args.cmd == "baseline":
         return _baseline(args)
     if args.cmd == "mlflow":
