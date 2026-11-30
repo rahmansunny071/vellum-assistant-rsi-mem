@@ -206,6 +206,7 @@ def test_cli_gepa_end_to_end_with_fakes(tmp_path, monkeypatch, capsys):
     seed = tmp_path / "seed.md"
     seed.write_text(SEED)
     monkeypatch.setattr(cli, "check_frozen", lambda repo: None)
+    monkeypatch.setattr(cli.judge_mod, "check_once", lambda spec: None)  # card calibrated
     monkeypatch.setattr(cli, "resolve_personas", lambda spec, runner: ["p0.json"])
     monkeypatch.setattr(gepa_opt, "vellum_eval_fn", lambda spec, mk, out: fake_eval([]))
     monkeypatch.setattr("rsi.lm.LocalLM.__call__", lambda self, p: f"```\n{BETTER}\n```")

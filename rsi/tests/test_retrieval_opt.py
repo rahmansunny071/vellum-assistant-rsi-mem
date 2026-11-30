@@ -111,6 +111,7 @@ def test_cli_optimize_with_fakes(tmp_path, monkeypatch, capsys):
     bundle = tmp_path / "clean.vbundle"
     bundle.write_text("x")
     monkeypatch.setattr(cli, "check_frozen", lambda repo: None)
+    monkeypatch.setattr(cli.judge_mod, "check_once", lambda spec: None)  # card calibrated
     monkeypatch.setattr(cli, "resolve_personas", lambda spec, runner: ["p0.json"])
     monkeypatch.setattr(gepa_opt, "vellum_eval_fn", lambda spec, mk, out: fake_eval([]))
     argv = ["optimize", "--method", "random", "--instance", "i", "--source", ".", "--budget", "6"]

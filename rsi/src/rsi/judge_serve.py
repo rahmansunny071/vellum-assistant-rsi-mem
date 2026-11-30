@@ -12,6 +12,10 @@ in OpenAI's response shape. Point the judge at `http://127.0.0.1:<port>/v1`.
   or CLAUDE.md files, in an empty directory, so the user's own setup never reaches the judge.
 - Verdicts are cached on disk by (judge card hash, request hash) under
   `~/.vellum-rsi/judge/cache/`, so the same request is never sent twice. Errors are never cached.
+- `POST /nocache/v1/chat/completions` neither reads nor writes the cache: the calibration check
+  (`rsi judge check`) uses it, so it measures the judge as it is now.
+- Effort and thinking come from the judge card (`rsi/eval/judge-card.toml`), and a card that
+  pins `claude_code_version` refuses to serve on another Claude Code version.
 - At most `concurrency` (default 2) `claude` calls run at once; rate-limit replies are retried
   with exponential back-off up to `max_retries`.
 - The server binds loopback addresses only.
@@ -36,6 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from rsi import paths
+from rsi.spec import card_hash, load_card
 
 JUDGE_MODEL = "claude-opus-5-5"
 SYSTEM_PROMPT = "You are a grader. Follow the grading instructions in the user's message exactly."
@@ -58,8 +63,13 @@ class RateLimited(JudgeError):
     status = 503
 
 
-def claude_command(claude: str = "claude") -> list[str]:
+def claude_command(
+    claude: str = "claude", effort: str | None = None, thinking: bool = True
+) -> list[str]:
     """The exact `claude` call for one judge request (the prompt goes on stdin)."""
+    settings = {"disableAllHooks": True}
+    if not thinking:
+        settings["alwaysThinkingEnabled"] = False
     return [
         claude,
         "-p",
@@ -72,7 +82,8 @@ def claude_command(claude: str = "claude") -> list[str]:
         "--setting-sources",
         "",
         "--settings",
-        '{"disableAllHooks": true}',
+        json.dumps(settings),
+        *(["--effort", effort] if effort else []),
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",
@@ -83,22 +94,31 @@ def claude_command(claude: str = "claude") -> list[str]:
 
 # Auto-memory and CLAUDE.md files (the user's too) stay out of the judge's context.
 CLAUDE_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+NO_THINKING_ENV = {"MAX_THINKING_TOKENS": "0"}
 
 
-def claude_runner(claude: str = "claude", timeout: float = 240) -> Runner:
+def claude_version(claude: str = "claude") -> str:
+    """`claude --version`'s version number, e.g. `2.1.332`."""
+    out = subprocess.run([claude, "--version"], capture_output=True, text=True, timeout=60)
+    return out.stdout.strip().split()[0] if out.stdout.strip() else ""
+
+
+def claude_runner(
+    claude: str = "claude", timeout: float = 240, effort: str | None = None, thinking: bool = True
+) -> Runner:
     """Run `claude -p` in an empty directory with no settings sources, hooks, auto-memory or
     CLAUDE.md, so the judge sees only the grading prompt."""
 
     def run(prompt: str) -> dict:
         with tempfile.TemporaryDirectory(prefix="rsi-judge-") as cwd:
             proc = subprocess.run(
-                claude_command(claude),
+                claude_command(claude, effort, thinking),
                 input=prompt,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
                 cwd=cwd,
-                env={**os.environ, **CLAUDE_ENV},
+                env={**os.environ, **CLAUDE_ENV, **({} if thinking else NO_THINKING_ENV)},
             )
         try:
             return json.loads(proc.stdout)
@@ -182,8 +202,10 @@ class Judge:
                 delay = min(delay * 2, self.max_backoff_s)
         raise AssertionError("unreachable")
 
-    def complete(self, body: dict) -> dict:
-        """An OpenAI chat completion for `body`, from the cache or one `claude` call."""
+    def complete(self, body: dict, use_cache: bool = True) -> dict:
+        """An OpenAI chat completion for `body`, from the cache or one `claude` call.
+
+        With `use_cache` False (the calibration check) the cache is neither read nor written."""
         model = body.get("model")
         if model != JUDGE_MODEL:
             raise WrongModel(f"this judge serves only {JUDGE_MODEL}, not {model!r}")
@@ -192,7 +214,7 @@ class Judge:
             raise WrongModel("messages must be a non-empty list")
         req = request_hash(messages)
         path = self._cache_file(req)
-        cached = path.is_file()
+        cached = use_cache and path.is_file()
         if cached:
             entry = json.loads(path.read_text())
         else:
@@ -208,10 +230,11 @@ class Judge:
                 "card_hash": self.card_hash,
                 "created": int(time.time()),
             }
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps(entry, sort_keys=True))
-            tmp.replace(path)
+            if use_cache:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+                tmp.write_text(json.dumps(entry, sort_keys=True))
+                tmp.replace(path)
         return {
             "id": f"rsi-judge-{req[:16]}",
             "object": "chat.completion",
@@ -249,13 +272,15 @@ def make_handler(judge: Judge) -> type[BaseHTTPRequestHandler]:
                 self._send(404, {"error": {"message": "not found"}})
 
         def do_POST(self) -> None:  # noqa: N802 - http.server API
-            if self.path.rstrip("/") not in ("/v1/chat/completions", "/chat/completions"):
+            route = self.path.rstrip("/")
+            use_cache = not route.startswith("/nocache/")
+            if route.removeprefix("/nocache") not in ("/v1/chat/completions", "/chat/completions"):
                 self._send(404, {"error": {"message": "not found"}})
                 return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")
-                self._send(200, judge.complete(body))
+                self._send(200, judge.complete(body, use_cache=use_cache))
             except json.JSONDecodeError:
                 self._send(400, {"error": {"message": "body is not JSON"}})
             except JudgeError as err:
@@ -282,7 +307,10 @@ def make_server(judge: Judge, host: str = "127.0.0.1", port: int = 8765) -> Thre
     return server_class((host, port), make_handler(judge))
 
 
-def default_card_hash() -> str:
-    """The committed judge card's sha256 (`rsi/eval/judge-card.toml`), or "none" without one."""
-    card = paths.repo_root() / "rsi" / "eval" / "judge-card.toml"
-    return hashlib.sha256(card.read_bytes()).hexdigest() if card.is_file() else "none"
+def default_card() -> tuple[dict, str]:
+    """The committed judge card (`rsi/eval/judge-card.toml`) and its hash, or ({}, "none")."""
+    path = paths.repo_root() / "rsi" / "eval" / "judge-card.toml"
+    if not path.is_file():
+        return {}, "none"
+    card = load_card(path)
+    return card, card_hash(card)

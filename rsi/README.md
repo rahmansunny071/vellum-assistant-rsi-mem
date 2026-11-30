@@ -27,7 +27,9 @@ interpreter, where convomem-arena isn't installed, so the eval fails.
 
 Evals run only against a dedicated, freshly hatched instance (`vellum hatch --disable-platform`),
 never an everyday assistant: building memory restores snapshots over the instance's workspace. The
-judge runs on local Ollama (`qwen3:30b-a3b` by default); no paid endpoints. The instance needs
+judge is the frozen Opus 5.5 judge card (`eval/judge-card.toml`), served by `rsi judge-serve` over
+Claude Code on the maintainer's subscription; no paid endpoints. Start it before `rsi eval`. The
+instance needs
 convomem-arena's `vellum_eval` setup (MLflow tracing on, a profile for every memory call site; see
 convomem-arena's "evaluate a personal assistant" guide), and convomem-arena from `main` after
 issue #49 (the candidate overlay).
@@ -394,12 +396,56 @@ The result goes into the run ledger as `<run-id>-probe` (kind `probe`, MLflow ex
 | Section | Keys |
 |---|---|
 | `[slice]` | `split` (`dev` or `test`), `categories`, `personas` (first N of the split, sorted) or an explicit `persona_list`, `per_category`, `history_size`, `max_evidence`, `seeds` |
-| `[judge]` | `model`, `base_url` (local Ollama) |
+| `[judge]` | `card = "judge-card.toml"` (spec v2); a v1 spec has `model` and `base_url` here instead |
 | `[evaluator]` | `convomem_arena_version`: every run's `summary.json` must match it |
 | `[gate]` | `margin`, `noise_floor`, `min_seeds` for `rsi compare` |
 
 The spec hash (first 16 hex digits of SHA-256 over the parsed spec) changes when any setting changes
 and ignores comments and formatting. Two records are comparable only when their hashes match.
+
+Spec v2 (`docs/memory-gameplan.md` 4.1) scores `user_facts`, `changing_facts` and `preferences`
+(the targets) and `abstention` (the guardrail) on 6 personas, 3 questions per category and 3
+seeds, history 16, max evidence 2. Its `[judge]` table names the judge card, and the whole parsed
+card is part of the spec hash (`spec.judge_card`, `spec.judge_card_hash`), so records judged by a
+different card never compare or gate. A v1 spec keeps its old hash, so v1 records stay readable.
+
+### The judge card: `eval/judge-card.toml`
+
+| Key | Meaning |
+|---|---|
+| `model`, `route`, `base_url` | `claude-opus-5-5` through `rsi judge-serve` at `http://127.0.0.1:8765/v1` |
+| `claude_code_version` | `claude --version` of the grading machine; `rsi judge-serve` refuses another once set |
+| `convomem_arena_version`, `[prompts]` | The pinned scorer and the sha256 of each official judge prompt (`python -m convomem_arena.vellum_eval.grade --prompt-hashes`) |
+| `effort`, `thinking`, `max_output_tokens`, `temperature`, `verdict_parser` | Settings; Claude Code exposes no output cap or temperature, so those say `cli-default` |
+| `[calibration]` | `items` (40), `agreement_min` (0.95) and the `sha256` of the calibration set |
+
+### `rsi judge`
+
+```bash
+uv run rsi judge calibrate <dev-run-id> [...] [--seed 0] [--force]   # once, on the Mac
+uv run rsi judge check                                              # what rsi eval runs first
+uv run rsi judge regrade <run-id> [--mlflow-url URL]                 # re-judge saved answers
+```
+
+All three grade through convomem-arena's `python -m convomem_arena.vellum_eval.grade` (or the
+command in `RSI_VELLUM_GRADE`), with the card's model and URL, so the official prompts and the
+verdict parser have one copy. Start `rsi judge-serve` first.
+
+- **calibrate** takes the saved answers of dev records, picks `items` of them spread over the
+  spec's categories (round-robin, shuffled by `--seed`), grades them and freezes the verdicts in
+  `~/.vellum-rsi/judge/calibration.jsonl` (synthetic ConvoMem text, never committed). Items the
+  judge can't grade are replaced. It prints the file's sha256 and the Claude Code version: commit
+  both in the card, in a PR of its own. A test record is refused, and an existing set is kept
+  unless `--force`.
+- **check** re-grades the set through `/nocache/v1`, so the verdict cache can't hide a drifted
+  judge, and fails below `agreement_min`. `rsi eval` (and every evaluation inside `rsi gepa` and
+  `rsi optimize`) runs it once per process and records the agreement as `judge_calibration`. An
+  uncalibrated card, or a set whose sha256 doesn't match, stops the run.
+- **regrade** re-judges every saved answer of a record without rebuilding memory or asking again.
+  It writes `scores.<card hash>.jsonl` next to each run's `scores.jsonl` (left untouched), with
+  `judge_card_hash` on every row, and `regrade-<card hash>.json` next to `record.json`: per category
+  the old and new accuracy over answered questions, the judge errors of each, and the agreement
+  where both judges gave a verdict (counts and rates only; unanswered questions are `ask_errors`). The ledger gets `<run-id>-regrade-<card hash>` (kind `regrade`).
 
 ## Record schema (`record.json`, schema 1)
 
@@ -416,6 +462,7 @@ and ignores comments and formatting. Two records are comparable only when their 
 | `items` | One row per question: `persona`, `seed`, `question_id`, `category`, `right`, and the booleans `answer_in_memory`, `answer_in_injection`, `error` when present |
 | `wall_seconds` | Wall time of the whole eval |
 | `failures` | Added by `rsi diagnose`: per category, the count of each failure label |
+| `judge_calibration` | Spec v2: the calibration agreement the judge reached before this eval |
 
 Questions with no verdict (an ask or judge error) count as wrong, so a candidate can't gain by timing
 out. A record holds ids and booleans only, never question text, answers or memory content; those stay
