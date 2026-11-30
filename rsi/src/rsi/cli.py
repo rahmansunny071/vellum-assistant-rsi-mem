@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from rsi import baseline, gitstate, ledger, mlflow, paths
+from rsi import probe as probe_mod
 from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
@@ -122,6 +123,45 @@ def _parse_seeds(text: str | None) -> list[int] | None:
     if not text:
         return None
     return [int(x) for x in text.split(",") if x.strip()]
+
+
+def _record_root(run: str) -> Path | None:
+    """A record's folder from a run id or a path; None (with a message) when it has no record."""
+    run_root = Path(run)
+    if not (run_root / "record.json").exists():
+        run_root = paths.runs_dir() / run
+    if not (run_root / "record.json").exists():
+        print(f"rsi: no record.json for {run}", file=sys.stderr)
+        return None
+    return run_root
+
+
+def _probe(args) -> int:
+    run_root = _record_root(args.run)
+    if run_root is None:
+        return 2
+    try:
+        summary = probe_mod.probe(run_root)
+    except RuntimeError as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    print(probe_mod.format_probe(summary))
+    print(f"probe: {run_root / 'probe.json'}")
+    record = json.loads((run_root / "record.json").read_text())
+    line = ledger.entry(
+        "probe",
+        f"{record['run_id']}-probe",
+        run_root,
+        params={
+            "record": record["run_id"],
+            "candidate": record.get("candidate"),
+            "spec_hash": record.get("spec_hash"),
+            "split": record.get("split"),
+        },
+        metrics=probe_mod.metrics(summary),
+    )
+    ledger.track(line, _logger(args.mlflow_url))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -246,6 +286,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("diagnose", help="label each wrong answer with where memory failed")
     d.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
+
+    pr = sub.add_parser(
+        "probe", help="per fact: captured into the buffer, kept in pages (no judge)"
+    )
+    pr.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
+    pr.add_argument("--mlflow-url", help="loopback MLflow server, e.g. http://127.0.0.1:5055")
 
     b = sub.add_parser("baseline", help="show, set or roll back the current baseline")
     bsub = b.add_subparsers(dest="action", required=True)
@@ -616,15 +662,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "optimize":
         return _optimize(args)
     if args.cmd == "diagnose":
-        run_root = Path(args.run)
-        if not (run_root / "record.json").exists():
-            run_root = paths.runs_dir() / args.run
-        if not (run_root / "record.json").exists():
-            print(f"rsi: no record.json for {args.run}", file=sys.stderr)
+        run_root = _record_root(args.run)
+        if run_root is None:
             return 2
         print(format_failures(diagnose(run_root)))
         print(f"labels: {run_root / 'failures.jsonl'}")
         return 0
+    if args.cmd == "probe":
+        return _probe(args)
     if args.cmd == "baseline":
         return _baseline(args)
     if args.cmd == "mlflow":

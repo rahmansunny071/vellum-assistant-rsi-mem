@@ -52,8 +52,9 @@ def label(row: dict) -> str | None:
     return "answer_miss" if injected else "no_memory"
 
 
-def _runs(run_root: Path) -> list[tuple[str, int, Path]]:
-    """(persona dir, seed, scores.jsonl) for each (persona, seed) folder under a record's folder.
+def run_dirs(run_root: Path) -> list[tuple[str, int, Path]]:
+    """(persona dir, seed, vellum_eval run dir) for each (persona, seed) folder under a record's
+    folder.
 
     A folder can hold more than one vellum_eval run; the newest with a `summary.json` is the one
     the record read. Folders that aren't `<persona>-s<seed>` are skipped.
@@ -67,13 +68,19 @@ def _runs(run_root: Path) -> list[tuple[str, int, Path]]:
         if not persona or not seed.isdigit():
             continue
         try:
-            run_dir = newest_run_dir(folder)
+            out.append((persona, int(seed), newest_run_dir(folder)))
         except RuntimeError:
             continue
-        scores = run_dir / "scores.jsonl"
-        if scores.exists():
-            out.append((persona, int(seed), scores))
     return out
+
+
+def _runs(run_root: Path) -> list[tuple[str, int, Path]]:
+    """(persona dir, seed, scores.jsonl) for each run that has scores."""
+    return [
+        (persona, seed, run_dir / "scores.jsonl")
+        for persona, seed, run_dir in run_dirs(run_root)
+        if (run_dir / "scores.jsonl").exists()
+    ]
 
 
 def diagnose(run_root: Path) -> dict[str, dict[str, int]]:
