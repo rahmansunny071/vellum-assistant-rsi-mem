@@ -9,6 +9,7 @@ import { buildProviderAdapter } from "../../inference/adapter-factory.js";
 import type { ProviderEvent } from "../../types.js";
 import {
   ClaudeCodeProvider,
+  parseInvokeMarkup,
   parseJsonObject,
   parseToolReply,
   renderMessages,
@@ -305,6 +306,106 @@ describe("ClaudeCodeProvider", () => {
         new Set(["remember"]),
       ),
     ).toEqual([]);
+  });
+
+  const SHELL = {
+    name: "bash",
+    description: "run a command",
+    input_schema: {
+      type: "object",
+      properties: {
+        command: { type: "string" },
+        timeout: { type: "number" },
+      },
+    },
+  };
+  const WRITE = {
+    name: "file_write",
+    description: "write a file",
+    input_schema: {
+      type: "object",
+      properties: { path: { type: "string" }, content: { type: "string" } },
+    },
+  };
+
+  test("open tool use: a reply in invoke markup returns its first call as tool_use", async () => {
+    const reply = [
+      "Let me look first.",
+      '<invoke name="bash">',
+      '<parameter name="command">',
+      "ls pages",
+      "</parameter>",
+      '<parameter name="timeout">',
+      "30",
+      "</parameter>",
+      "</invoke>",
+      '<invoke name="file_write">',
+      '<parameter name="path">pages/a.md</parameter>',
+      '<parameter name="content">guessed</parameter>',
+      "</invoke>",
+      "Done.",
+    ].join("\n");
+    const { provider } = setup(reply);
+    const res = await provider.sendMessage([user("x")], {
+      tools: [SHELL, WRITE],
+    });
+    expect(res.stopReason).toBe("tool_use");
+    expect(res.content).toHaveLength(2);
+    expect(res.content[0]).toEqual({
+      type: "text",
+      text: "Let me look first.",
+    });
+    const call = res.content[1] as {
+      type: string;
+      id: string;
+      name: string;
+      input: unknown;
+    };
+    expect(call.type).toBe("tool_use");
+    expect(call.id).toStartWith("toolu_cc_");
+    expect(call.name).toBe("bash");
+    expect(call.input).toEqual({ command: "ls pages", timeout: 30 });
+  });
+
+  test("parseInvokeMarkup keeps string values raw and reads other values as JSON", () => {
+    const blocks = parseInvokeMarkup(
+      '<function_calls>\n<invoke name="file_write">\n<parameter name="path">\n[1]\n</parameter>\n<parameter name="content">\nline 1\n\nline 2\n</parameter>\n<parameter name="extra">{"a": 1}</parameter>\n</invoke>\n</function_calls>',
+      [WRITE],
+    );
+    expect(blocks).toHaveLength(1);
+    expect((blocks![0] as { input: unknown }).input).toEqual({
+      path: "[1]",
+      content: "line 1\n\nline 2",
+      extra: { a: 1 },
+    });
+  });
+
+  test("parseInvokeMarkup returns null with no complete call or an unoffered first call", () => {
+    expect(parseInvokeMarkup("just text", [SHELL])).toBeNull();
+    expect(
+      parseInvokeMarkup(
+        '<invoke name="bash">\n<parameter name="command">\nls',
+        [SHELL],
+      ),
+    ).toBeNull();
+    expect(
+      parseInvokeMarkup(
+        '<invoke name="recall"><parameter name="query">q</parameter></invoke>' +
+          '<invoke name="bash"><parameter name="command">ls</parameter></invoke>',
+        [SHELL],
+      ),
+    ).toBeNull();
+  });
+
+  test("parseInvokeMarkup ignores a truncated trailing call", () => {
+    const blocks = parseInvokeMarkup(
+      '<invoke name="bash"><parameter name="command">ls</parameter></invoke>\n<invoke name="bash">\n<parameter name="command">\npw',
+      [SHELL],
+    );
+    expect(blocks).toHaveLength(1);
+    expect((blocks![0] as { input: unknown }).input).toEqual({
+      command: "ls",
+    });
   });
 
   test("open tool use: a follow-up renders the tool result against its call id", async () => {

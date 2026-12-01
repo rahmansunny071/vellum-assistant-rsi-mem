@@ -70,8 +70,12 @@ Bridging this needs a decision about who owns the tool loop.
 with their ids, into one prompt, and asks for one JSON object `{"text", "tool_calls"}`. Calls to
 offered tools come back as `tool_use` blocks with fresh ids and stop reason `tool_use`; Vellum's
 agent loop runs them as for any provider, so permissions and the memory tools stay Vellum's.
-Calls to tools that weren't offered are dropped and logged; a reply that isn't the JSON object
-comes back as text. Claude Code's own tools and settings stay off, and each request is a fresh,
+Calls to tools that weren't offered are dropped and logged. On long agentic prompts (such as
+consolidation) Claude sometimes answers in its native `<invoke name=...><parameter name=...>`
+markup instead, chaining many calls as if their results were known; the provider takes the first
+complete call to an offered tool as a `tool_use` block (string-typed parameters raw, others as
+JSON), keeps the text before it and drops the rest, so the model continues from the real result.
+Any other reply comes back as text. Claude Code's own tools and settings stay off, and each request is a fresh,
 stateless ACP session. This needs no MCP bridge, no ACP session per conversation and no
 mapping of Claude Code tool notifications, at the cost of prompted (not native) tool calling. A
 full model ID such as `claude-sonnet-5-5` is pinned through the session meta and accepted when

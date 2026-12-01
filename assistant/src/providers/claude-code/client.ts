@@ -16,8 +16,9 @@
  *   Calls to offered tools come back as `tool_use` blocks with fresh ids and
  *   stop reason `tool_use`; Vellum's agent loop runs them (with its own
  *   permissions) and sends the results back on the next request, where the
- *   transcript shows each result against its call id. A reply that isn't that
- *   JSON object comes back as plain text.
+ *   transcript shows each result against its call id. A reply in the model's
+ *   native `<invoke>` tool-call markup is read the same way; any other reply
+ *   comes back as plain text.
  */
 
 import { randomUUID } from "node:crypto";
@@ -223,6 +224,89 @@ export function parseToolReply(
   return blocks;
 }
 
+const INVOKE_RE =
+  /<(?:[\w-]+:)?invoke\s+name="([^"]+)"\s*>([\s\S]*?)<\/(?:[\w-]+:)?invoke>/g;
+const PARAMETER_RE =
+  /<(?:[\w-]+:)?parameter\s+name="([^"]+)"\s*>([\s\S]*?)<\/(?:[\w-]+:)?parameter>/g;
+const CALLS_WRAPPER_RE = /<\/?(?:[\w-]+:)?function_calls\s*>/g;
+
+function schemaType(tool: ForcedTool, param: string): unknown {
+  const props = (tool.input_schema as { properties?: unknown }).properties;
+  if (!props || typeof props !== "object") {
+    return undefined;
+  }
+  const prop = (props as Record<string, unknown>)[param];
+  return prop && typeof prop === "object"
+    ? (prop as { type?: unknown }).type
+    : undefined;
+}
+
+function parameterValue(raw: string, type: unknown): unknown {
+  const value = raw.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+  if (type === "string") {
+    return value;
+  }
+  try {
+    return JSON.parse(value.trim());
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Content blocks from a reply written in the model's native tool-call markup
+ * (`<invoke name="..."><parameter name="...">...</parameter></invoke>`, with
+ * or without a `<function_calls>` wrapper), which Claude models fall back to
+ * on long agentic prompts instead of the requested JSON. Such a reply often
+ * chains many calls as if each result were already known, so only the first
+ * call is taken: the agent loop runs it and the model continues from its real
+ * result. Text before that call becomes a text block; everything after it is
+ * dropped. One newline on each side of a parameter value is trimmed; a value
+ * whose schema type is `string` keeps the rest as is, any other value is read
+ * as JSON when it parses. Null when the reply holds no complete call or its
+ * first complete call names a tool that wasn't offered.
+ */
+export function parseInvokeMarkup(
+  text: string,
+  tools: ForcedTool[],
+): ContentBlock[] | null {
+  const match = INVOKE_RE.exec(text);
+  INVOKE_RE.lastIndex = 0;
+  if (!match) {
+    return null;
+  }
+  const tool = tools.find((t) => t.name === match[1]);
+  if (!tool) {
+    log.warn(
+      { tool: match[1] },
+      "Markup tool call names a tool that wasn't offered; returning the reply as text",
+    );
+    return null;
+  }
+  const input: Record<string, unknown> = {};
+  for (const param of match[2].matchAll(PARAMETER_RE)) {
+    input[param[1]] = parameterValue(param[2], schemaType(tool, param[1]));
+  }
+  const dropped = [...text.slice(match.index).matchAll(INVOKE_RE)].length - 1;
+  if (dropped > 0) {
+    log.info(
+      { tool: tool.name, dropped },
+      "Took the first markup tool call; later chained calls dropped",
+    );
+  }
+  const call: ContentBlock = {
+    type: "tool_use",
+    id: `toolu_cc_${randomUUID()}`,
+    name: tool.name,
+    input,
+  };
+  const before = text
+    .slice(0, match.index)
+    .replace(CALLS_WRAPPER_RE, "")
+    .trim();
+  return before ? [{ type: "text", text: before }, call] : [call];
+}
+
 const STOP_REASONS: Record<string, string> = {
   end_turn: "end_turn",
   max_tokens: "max_tokens",
@@ -298,10 +382,9 @@ export class ClaudeCodeProvider implements Provider {
         stopReason = "tool_use";
       }
     } else if (mode?.kind === "open") {
-      const blocks = parseToolReply(
-        result.text,
-        new Set(mode.tools.map((t) => t.name)),
-      );
+      const blocks =
+        parseToolReply(result.text, new Set(mode.tools.map((t) => t.name))) ??
+        parseInvokeMarkup(result.text, mode.tools);
       if (blocks) {
         content = blocks;
         if (blocks.some((b) => b.type === "tool_use")) {
