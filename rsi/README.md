@@ -89,6 +89,19 @@ workspace, Qdrant and ports. The record is the same as a serial run's (items in 
 order). The first failed build stops new builds from starting; builds already running finish,
 and `--run-id` picks up from there. `wall_seconds` counts only the resumed part.
 
+**Frozen splits.** `rsi splits freeze <run> [<run> ...]` stores what one spec asks on one split,
+taken from finished records of that spec and split (it refuses records whose plans disagree or
+are incomplete). It writes `rsi/eval/splits/<split>-<spec hash>.json`, which holds ids only: per
+persona file and seed, the question ids, categories and evidence counts, the history's
+conversation ids in order, and a sha256 of the plan without its timestamps. Commit it in a PR of
+its own, like the rest of `rsi/eval/`: until it is committed, `rsi eval` refuses to score (the
+evaluator has uncommitted changes). A test-split manifest holds test question ids only, never
+their text, so it doesn't give a tuner the held-out questions. It also writes a local copy with each build's full
+`plan.json` under `~/.vellum-rsi/splits/<split>-<spec hash>/`, which is never committed (it holds
+ConvoMem text). Once a manifest exists, `rsi eval` on that spec and split checks each build's plan
+against it and stops with exit 2 at the first one that differs, so later runs ask exactly the same
+questions over the same histories. `rsi splits check <run>` checks a finished record.
+
 **Claude Code token.** A restore wipes the test instance's vault, so call sites on the
 `claude-code` provider lose their token at every persona. Keep the token in
 `~/.vellum-rsi/claude-token` (`chmod 600`, never in the repo): `rsi eval`, `rsi smoke`,
