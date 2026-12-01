@@ -464,41 +464,45 @@ Carry one model forward. The default is the smallest one that passes the smoke t
 - **Small-model baseline:** every call site on the chosen small model, untrained.
 - **Upper bound:** Sonnet and Haiku as in section 1.
 
-**2c. Per-call-site breakdown** on spec v2 dev. Change one call site at a time, in both
-directions:
+**2c. Per-call-site breakdown** on spec v2 dev. Start from the Claude anchor and move one call
+site group at a time to the small model (swap-out):
 
-| Run | Swap in | Everything else | Answers |
+| Run | On the small model | Everything else | Answers |
 |---|---|---|---|
-| S-retro | `memoryRetrospective` on Sonnet | small model | how much better capture closes the gap |
-| S-cons | `memoryV2Consolidation` on Sonnet | small model | how much better filing closes the gap |
-| S-answer | `mainAgent` on Sonnet | small model | how much better answering closes the gap |
-| S-read | `memoryV3SelectL2` and `recall` on Haiku | small model | the read path. Likely a no-op while memories stay under 10 pages; the page counts say whether the selector ran |
-| C-retro, C-cons, C-answer, C-read | the same site on the **small model** | Claude | how much each site costs when it alone is weak |
+| C-retro | `memoryRetrospective` | Claude | how much weak capture costs |
+| C-cons | `memoryV2Consolidation` | Claude | how much weak filing costs |
+| C-answer | `mainAgent` | Claude | how much weak answering costs |
+| C-read | `memoryV3SelectL2` and `recall` | Claude | the read path. Likely a no-op while memories stay under 10 pages; the page counts say whether the selector ran |
+
+Swap-in runs (one site on Claude, the rest small) are not run (maintainer decision,
+2026-12-01): with a weak model on every other site, errors compound, so a strong site's gain is
+masked (better capture is worth little if weak consolidation then drops the facts). Swapping out
+from the upper bound measures each site against strong neighbours. `rsi callsites plan` still
+writes the `s-` candidates, unused.
 
 Each run reports:
 
-- accuracy per target category and gap closed
+- accuracy per target category and gap lost (its drop from the Claude anchor, as a share of the
+  Claude minus small gap)
 - the capture probe (facts in the buffer) and write probe (facts in pages)
 - `rsi diagnose` labels (capture, consolidation, retrieval, answer) and page counts
 - Claude calls and wall time
 
 **Cost.** The `mainAgent` and read-path swaps change only the answering and read path, so they
-reuse the anchor's cached memory snapshots and are fast. The retrospective and consolidation
-swaps rebuild memory: about one spec v2 split each, overnight. The swaps run on dev only, and the
-anchors on dev and test.
+reuse the Claude anchor's cached memory snapshots and are fast. The retrospective and
+consolidation swaps rebuild memory: about one spec v2 split each, run in parallel on three test
+instances (`rsi eval --pool`). The swaps run on dev only, and the anchors on dev and test.
 
 **Tables.** `rsi report anchors --small RUN --claude RUN` writes the anchor table, and
-`rsi report callsites --small RUN --claude RUN --run s-retro=RUN ...` adds each swap's gap closed
-(S-runs) or gap lost (C-runs). Both refuse runs from different specs, splits, personas or seeds,
-and leave a share out where the anchor gap is within noise (`rsi/README.md`).
+`rsi report callsites --small RUN --claude RUN --run c-retro=RUN ...` adds each swap's gap
+lost. Both refuse runs from different specs, splits, personas or seeds, and leave a share out where the anchor gap is within noise (`rsi/README.md`).
 
-**Interactions.** Swaps don't add up: better capture is worth less if consolidation then drops
-the facts. The two directions bound each site's contribution. The S-run is the gain from fixing
-that site alone, and the C-run is the loss from leaving it alone weak.
+**Interactions.** Swaps don't add up: each C-run is the loss from leaving that one site weak
+while the others stay strong, so the shares can sum to more or less than one.
 
 **Accept when:**
 - both anchors are recorded per category on dev and test
-- every S and C run is recorded on dev, with gap closed, the probes, the diagnose labels and the
+- every C run is recorded on dev, with gap lost, the probes, the diagnose labels and the
   cost
 - every run is in MLflow and the ledger, and shows up in `rsi export`
 - a one-page **call-site report** in `docs/vellum-rsi-plan.md` (aggregates only) ranks the call

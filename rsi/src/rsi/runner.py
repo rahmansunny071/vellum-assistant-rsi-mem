@@ -132,6 +132,11 @@ class VellumEvalRunner:
             self.last_cache = "stored" if stored else "miss"
         return run_dir
 
+    def keep(self, spec: Spec, persona: str, seed: int, out: Path) -> bool:
+        """Cache the snapshots of a finished build that is reused instead of run; True if stored."""
+        key = self._cache_key(spec, persona, seed)
+        return bool(key and self.store_snapshots and self.cache.store(key, out))
+
 
 def newest_run_dir(out: Path) -> Path:
     runs = sorted(p.parent for p in out.glob("*/summary.json"))

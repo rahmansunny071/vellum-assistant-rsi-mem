@@ -268,3 +268,23 @@ def test_callsites_plan_writes_anchors_and_swaps(tmp_path, capsys):
     (out / "s-read" / "candidate.toml").write_text('id = "x"\n[config]\n"memory.a" = 1\n')
     assert cli.main(["callsites", "plan", "--out", str(out)]) == 2
     assert cli.main(["callsites", "plan", "--out", str(out), "--force"]) == 0
+
+
+def test_every_site_candidates_share_snapshots(tmp_path):
+    from rsi.candidate import CALL_SITES
+
+    def every(name, answer):
+        body = "\n".join(
+            f'{site} = "{answer if site == "mainAgent" else "claude-sonnet"}"'
+            for site in sorted(CALL_SITES)
+        )
+        return models_candidate(tmp_path / name, body)
+
+    anchor, swap = every("a", "claude-sonnet"), every("c", "small")
+    assert anchor.overlays_every_site and anchor.snapshot_shareable
+    # Swapping only a read site keeps the write signature, so the swap reuses the anchor's memory.
+    assert swap.write_signature() == anchor.write_signature()
+    assert anchor.write_signature()["every_site"] is True
+    partial = models_candidate(tmp_path / "p", 'mainAgent = "small"\nmemoryRetrospective = "small"')
+    assert partial.has_read_path and not partial.snapshot_shareable
+    assert "every_site" not in partial.write_signature()

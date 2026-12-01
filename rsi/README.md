@@ -64,7 +64,8 @@ any of these in a PR of its own.
 
 **Resume and parallel builds.** `--run-id <run>` resumes an eval run: every (persona, seed)
 folder that already holds a finished `vellum_eval` run (`summary.json` and `scores.jsonl`) is
-reused, and only the rest are built. A build stopped part way is built again, and so is one whose
+reused (and their snapshots cached when the candidate stores snapshots), and only the rest are
+built. A build stopped part way is built again, and so is one whose
 ask or judge errors, limit notice in a reply, or build summary show a usage or rate limit: such a
 build stops the run (exit 3, `UsageLimitError`) so no new build starts into the limit. Resume with
 `--run-id` after the limit resets. A limit that shows only as a wrong answer is not caught.
@@ -72,7 +73,8 @@ build stops the run (exit 3, `UsageLimitError`) so no new build starts into the 
 bundle. Hatch it with `vellum hatch --disable-platform`, give it the same setup as the primary
 instance (MLflow tracing on, the provider connections and profiles every call site uses; see
 Setup), and only then `vellum backup <instance> --output <bundle>`: a bundle with tracing off
-times out every question. The builds then run in parallel, one per instance; each instance has its own
+times out every question. The builds then run in parallel, one per instance, and each persona stays on one instance (the
+cache key holds the instance's bundle, so its builds and later runs share snapshots); each instance has its own
 workspace, Qdrant and ports. The record is the same as a serial run's (items in persona, seed
 order). The first failed build stops new builds from starting; builds already running finish,
 and `--run-id` picks up from there. `wall_seconds` counts only the resumed part.
@@ -102,7 +104,11 @@ read-path candidate sees the same memory as the baseline, so `rsi eval` keeps th
 
 The judge and the split are not in the key: they don't change memory. A snapshot keeps the config and files that were active when
 it was built, so only runs without read-path changes (the baseline, pure write-path candidates)
-store snapshots; read-path candidates only reuse them. When `--source` has
+store snapshots; read-path candidates only reuse them. The exception is a candidate whose
+`[models]` sets every memory call site (the `rsi callsites plan` anchors and swaps): its overlay
+re-sets every read-path key after a restore, so it stores snapshots too, under a key marked
+`every_site` that only such candidates share. `c-answer` and `c-read` then reuse the Claude
+anchor's memory, since they change only read sites. When `--source` has
 uncommitted changes under `assistant/`, `cli/`, `packages/` or `gateway/` there is no trustworthy
 key, so memory is built fresh. `--no-snapshot-cache` always builds fresh. Delete the cache folder
 to drop every snapshot.
