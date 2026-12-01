@@ -668,6 +668,61 @@ that finishes a build. It stays the `small` profile. gpt-oss-20b is the closest 
 pages but uses the shell when a file tool call fails. That failure is something phase 3 training
 or the consolidation prompt could address, so it is a candidate to revisit, not a dead end.
 
+## Anchors on spec v2 (2026-12-01, #58)
+
+Phase 2b: the untrained small model (`qwen3:30b-a3b` on every call site) and the Claude upper bound
+(Sonnet 5.5 for `mainAgent`, `memoryRetrospective` and `memoryV2Consolidation`, Haiku 5.5 for the
+selector, recall and housekeeping, through the `claude-code` provider). Spec v2: 4 categories x 3
+questions x 6 personas x 3 seeds = 216 questions per run, judged by the frozen Opus card
+(`0966c592702e89ad`; its calibration check passed at the start of every run, agreement 1.0). Dev
+spec `882379d075fbd3be`, test spec `d4f1e285ddaf62a9`. Aggregates only.
+
+| Category (role) | Dev small | Dev Claude | Dev gap (band) | Test small | Test Claude | Test gap (band) |
+|---|---|---|---|---|---|---|
+| changing_facts (target) | 0.41 | 0.91 | +0.50 (0.17) | 0.43 | 0.81 | +0.39 (0.17) |
+| user_facts (target) | 0.33 | 0.81 | +0.48 (0.22) | 0.26 | 0.85 | +0.59 (0.06) |
+| preferences (target) | 0.26 | 0.70 | +0.44 (0.28) | 0.19 | 0.56 | +0.37 (0.11) |
+| abstention (guardrail) | 0.80 | 0.96 | +0.17 (0.28) | 0.83 | 0.93 | +0.09 (0.11) |
+| **overall** | **0.45** | **0.85** | **+0.40** | **0.43** | **0.79** | **+0.36** |
+
+`rsi report anchors` raises no flag on either split: Claude is above the small model beyond the
+noise band on every target category, and abstention doesn't drop.
+
+**Where each side fails** (`rsi probe`, capture / write rate of the fact categories, and the
+`rsi diagnose` labels of wrong answers):
+
+| | Dev small | Dev Claude | Test small | Test Claude |
+|---|---|---|---|---|
+| Capture / write, changing_facts | 0.69 / 0.50 | 0.91 / 0.91 | 0.61 / 0.39 | 0.83 / 0.78 |
+| Capture / write, user_facts | 0.48 / 0.28 | 0.85 / 0.85 | 0.57 / 0.22 | 0.96 / 0.81 |
+| Fact misses that are write misses | 49 of 68 | 2 of 15 | 57 of 71 | 7 of 18 |
+| Preference misses that are answer misses | 32 of 40 | 13 of 16 | 42 of 44 | 23 of 24 |
+
+The small model's fact gap is mostly memory writing (never captured, or captured and lost in
+consolidation). Its preference gap, and most of Claude's remaining misses, are at the answer step:
+the preference is in memory and the reply doesn't use it.
+
+**Runs.** Dev small `20261130-030808-ba5deb`, dev Claude `20261130-163324-221669`, test Claude
+`20261130-232132-d634a3`, test small `20261201-032307-787af9`. Build time (median / max per build):
+dev small 28 / 49 min (serial), dev Claude 16 / 55 min, test Claude 14 / 54 min, test small 63 / 89
+min (3 instances sharing one Ollama model). Claude runs used 3 test instances in parallel. Claude
+calls per build aren't recorded by `rsi` (only as MLflow trace spans); `wall_seconds` in a resumed
+record counts only the last resume.
+
+**Incidents, all fixed or filed.** Sonnet consolidation answered in its native tool-call markup
+and wrote nothing until #83. The judge returned HTTP 502 at the Claude usage limit for 21 dev
+questions; #85 re-judged them from the saved answers (before: overall 0.76 with a false
+`user_facts` flag). One test build timed out when Sonnet edited pages through the shell, which the
+consolidator doesn't count as a write; its resume passed. The small test run has 3 ask timeouts
+(convomem-arena#112), counted as wrong. MLflow refused to re-log a resumed run's changed
+`git_sha` until #90.
+
+**Splits.** Both splits are frozen in `rsi/eval/splits/` (#87, #89), and every later run on spec
+v2 is checked against them.
+
+**Next** (maintainer, 2026-12-01): the swap-out call-site runs (#59) wait until after the
+improvement work (phases 3 to 5), which waits for the maintainer's decision.
+
 ## Decisions (2026-11-15)
 
 - **Model access: Claude Code only.** Every call site, including automated eval and
