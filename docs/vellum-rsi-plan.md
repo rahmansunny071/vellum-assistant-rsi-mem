@@ -410,7 +410,8 @@ Work from here runs through the agent factory (`docs/factory.md`). **The goal:**
 its own previous ConvoMem score on the dev split, with no category regressing, and the gain holds on the
 held-out test personas. "Score" is judged accuracy per ConvoMem category from convomem-arena's
 `vellum_eval` with the official judges, on a frozen spec (categories, persona split, seeds, judge
-model). Starting categories: `changing_facts`, `abstention`, `preferences`, plus `user_facts` for RL.
+model). Each split's questions and histories are frozen per spec in `rsi/eval/splits/` (ids and
+plan hashes; `rsi splits freeze`, checked by every `rsi eval`). Starting categories: `changing_facts`, `abstention`, `preferences`, plus `user_facts` for RL.
 
 Three ways to beat the score, cheapest first, all scored by the same evaluator and gated by the same
 `rsi compare`:

@@ -15,7 +15,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from rsi import baseline, callsites, gitstate, judge_serve, ledger, mlflow, paths
+from rsi import baseline, callsites, gitstate, judge_serve, ledger, mlflow, paths, splits
 from rsi import judge as judge_mod
 from rsi import probe as probe_mod
 from rsi import report as report_mod
@@ -120,13 +120,16 @@ def evaluate(
             keep = getattr(home_of[persona], "keep", None)
             if keep is not None:
                 keep(spec, persona, seed, out)
+    frozen = splits.load_manifest(repo, spec.split, spec.hash())
     queues = [
         [job for job in jobs if (job[0], job[1]) not in done and home_of[job[0]] is r]
         for r in runners
     ]
-    for (persona, seed), run_dir in _run_jobs(spec, runners, queues):
+    for (persona, seed), run_dir in _run_jobs(spec, runners, queues, frozen):
         done[(persona, seed)] = run_dir
     for persona, seed, out in jobs:
+        if frozen is not None:
+            splits.check_build(frozen, done[(persona, seed)])
         _fill_verdicts(spec, done[(persona, seed)], out.name)
     runs = [
         {"persona": persona, "seed": seed, **read_run(done[(persona, seed)], spec)}
@@ -214,8 +217,12 @@ def _fill_verdicts(spec: Spec, run_dir: Path, name: str) -> None:
         )
 
 
-def _checked_run(runner: Runner, spec: Spec, persona: str, seed: int, out: Path) -> Path:
+def _checked_run(
+    runner: Runner, spec: Spec, persona: str, seed: int, out: Path, frozen: dict | None = None
+) -> Path:
     run_dir = runner.run(spec, persona, seed, out)
+    if frozen is not None:
+        splits.check_build(frozen, run_dir)
     if _limit_hit(run_dir):
         raise UsageLimitError(
             f"{out.name} ran into a usage or rate limit; resume with --run-id after it resets "
@@ -226,7 +233,10 @@ def _checked_run(runner: Runner, spec: Spec, persona: str, seed: int, out: Path)
 
 
 def _run_jobs(
-    spec: Spec, runners: list[Runner], queues: list[list[tuple[str, int, Path]]]
+    spec: Spec,
+    runners: list[Runner],
+    queues: list[list[tuple[str, int, Path]]],
+    frozen: dict | None = None,
 ) -> list[tuple[tuple[str, int], Path]]:
     """Run `queues[i]` (persona, seed, out jobs) in order on `runners[i]`, the runners in parallel.
 
@@ -241,7 +251,7 @@ def _run_jobs(
             if failed.is_set():
                 break
             try:
-                out.append(((persona, seed), _checked_run(r, spec, persona, seed, path)))
+                out.append(((persona, seed), _checked_run(r, spec, persona, seed, path, frozen)))
             except BaseException:
                 failed.set()
                 raise
@@ -292,6 +302,25 @@ def _record_root(run: str) -> Path | None:
         print(f"rsi: no record.json for {run}", file=sys.stderr)
         return None
     return run_root
+
+
+def _splits(args) -> int:
+    names = args.runs if args.splits_cmd == "freeze" else [args.run]
+    roots = [_record_root(r) for r in names]
+    if any(r is None for r in roots):
+        return 2
+    try:
+        if args.splits_cmd == "freeze":
+            path, local = splits.freeze(roots, paths.repo_root(), force=args.force)
+            print(f"manifest: {path} (commit it in a PR of its own)")
+            print(f"plans: {local}")
+        else:
+            n = splits.check(roots[0], paths.repo_root())
+            print(f"{n} builds match the frozen split")
+    except (splits.SplitError, OSError, KeyError) as err:
+        print(f"rsi: {err}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def _judge_serve(args) -> int:
@@ -625,6 +654,14 @@ def build_parser() -> argparse.ArgumentParser:
     csp = cssub.add_parser("plan", help="write the anchor and swap candidate folders")
     csp.add_argument("--out", help="folder (default: ~/.vellum-rsi/candidates/callsites)")
     csp.add_argument("--force", action="store_true", help="replace differing candidate files")
+
+    sp_ = sub.add_parser("splits", help="freeze or check the questions and histories of a split")
+    spsub = sp_.add_subparsers(dest="splits_cmd", required=True)
+    spf = spsub.add_parser("freeze", help="store the plans of finished records of one split")
+    spf.add_argument("runs", nargs="+", help="record run ids or folders (same spec and split)")
+    spf.add_argument("--force", action="store_true", help="replace a manifest with other plans")
+    spc = spsub.add_parser("check", help="compare a record's plans with its frozen split")
+    spc.add_argument("run", help="run id under ~/.vellum-rsi/runs/, or a run folder")
 
     rp = sub.add_parser("report", help="anchor and per-call-site tables from finished records")
     rpsub = rp.add_subparsers(dest="report_cmd", required=True)
@@ -1165,6 +1202,7 @@ def main(argv: list[str] | None = None) -> int:
             RecordError,
             CandidateError,
             judge_mod.CalibrationError,
+            splits.SplitError,
         ) as err:
             print(f"rsi: {err}", file=sys.stderr)
             return 2
@@ -1207,6 +1245,8 @@ def main(argv: list[str] | None = None) -> int:
         return _judge_serve(args)
     if args.cmd == "smoke":
         return _smoke(args)
+    if args.cmd == "splits":
+        return _splits(args)
     if args.cmd == "report":
         return _report(args)
     if args.cmd == "callsites":
