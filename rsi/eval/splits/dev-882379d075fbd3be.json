@@ -1,0 +1,1573 @@
+{
+ "schema": 1,
+ "split": "dev",
+ "spec_hash": "882379d075fbd3be",
+ "convomem_arena_version": "0.1.4",
+ "judge_card_hash": "0966c592702e89ad",
+ "slice": {
+  "categories": [
+   "changing_facts",
+   "abstention",
+   "preferences",
+   "user_facts"
+  ],
+  "personas": 6,
+  "per_category": 3,
+  "history_size": 16,
+  "max_evidence": 2
+ },
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "records": [
+  "20261130-030808-ba5deb",
+  "20261130-163324-221669"
+ ],
+ "builds": {
+  "03d6ce14-747d-43cb-8b31-d9c73391f58c_Technical_Support_Engineer_Tier_1.json": {
+   "0": {
+    "questions": [
+     {
+      "id": "changing_facts/2/76",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/37",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/96",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/47",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/14",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/74",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/2/10",
+      "category": "preferences",
+      "evidence_count": 2
+     },
+     {
+      "id": "preferences/1/43",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/81",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/7",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/55",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/16",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "a166b479-7bb8-4b4a-b473-7263c6219daa",
+     "6b23f1ab-81b9-471e-84ce-d1e7fe7e606f",
+     "af13e4b5-7ceb-40a2-9b76-29f56bc6839c",
+     "bda6c6e3-4d09-4fcd-8b78-0011340420c4",
+     "b2f83103-cc1d-46d7-97ff-4f76e1677e78",
+     "0815907b-cca6-4254-9893-436ba4a97a70",
+     "ac77cc3a-ae32-4ca9-b67b-23b4f9946b4a",
+     "0fc6ccc1-74b5-4b33-9081-58c3d78c584a",
+     "f7c7610e-a3aa-440a-bbd3-a34c1574ac6f",
+     "1b0d94df-4c64-4268-8a5e-460b28f6e0fc",
+     "a37e55ee-a80e-4eb3-8dec-f8497ceb6465",
+     "3c483242-d677-4c5e-a29e-986ae22fa8d0",
+     "3dee8b2a-7ac8-41f7-b60e-2c221f912e3c",
+     "93536441-4276-4e76-b520-9e144340d185",
+     "4ee1738c-6f54-4f73-8f22-15a1d68890af",
+     "185ba2d5-1bf3-466e-a459-2a85a6f46571",
+     "589e9754-3982-4408-95cd-3c7cc59b671c"
+    ],
+    "plan_sha256": "d0e6e42a167032cd331441dc7d70877872fce444b5a5b2d539c7ae8632f1e3c3"
+   },
+   "1": {
+    "questions": [
+     {
+      "id": "changing_facts/2/73",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/28",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/38",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/9",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/75",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/2/22",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "preferences/1/58",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/40",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/57",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/2",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/12",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/36",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "f4543436-4f83-42d8-bc2c-4a1dce88f9e6",
+     "ee47b16c-3222-4bc6-9cf8-2340c185d0fc",
+     "98b61fe2-98f4-4b39-8c32-f4bace46b0ff",
+     "8cb3a7b5-477b-461a-a39c-d3502554b364",
+     "6e8691d8-3920-48fa-8fd7-8cd8c7107b85",
+     "bf6cd7c0-cd56-498f-ae87-1ba502b727fd",
+     "827a4e03-018e-425d-92e1-a80a454e6ba8",
+     "af637b79-e0e6-4c58-a4f3-26fb44964058",
+     "ed4441e3-1fb8-4133-ae3e-f4869cb88df4",
+     "098cd5b6-c175-4fda-8d33-e9db2671237b",
+     "7709208a-2b29-4041-bb92-d3bfc283a405",
+     "912d247f-8c63-49e3-b46c-9b284c846259",
+     "9a25c9c7-c3de-4b12-922d-2edcb1922d58",
+     "3bc3c707-4488-44f4-ad5e-58acc9ec4735",
+     "49db2680-d287-4df9-b161-9688f5a7c879",
+     "67754a91-4023-4f26-8be7-4de3c7d9d904",
+     "397b6c92-69be-484b-b325-1a702daa95b0",
+     "f574232b-ae51-4f8e-bdda-214b6c0ca855",
+     "7b51fcd5-35d8-4ebf-9274-fc1877bc7838"
+    ],
+    "plan_sha256": "a1309af1bd3457474b95b0eee179e90a7c8dfd5ca4f15ff8a77df98e07c3803d"
+   },
+   "2": {
+    "questions": [
+     {
+      "id": "changing_facts/2/46",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/26",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/72",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/97",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/9",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/49",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/14",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/15",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/50",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/81",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/15",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/30",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "b696eca1-070a-4296-84b8-e615cd34ca01",
+     "f111296c-abbf-4d0d-a5d1-e267fee47621",
+     "432c4ab1-db10-48c7-8140-e68305eea817",
+     "19693022-3c80-4c99-b4f3-233e831f7e86",
+     "d9a90fd8-e1df-4d92-964f-bbfbcee2a163",
+     "aca2cbd1-37b2-4f30-8f55-adcedbb7d213",
+     "6853c21e-791b-441d-8015-c7de3757b737",
+     "61287bcb-3147-4dde-94ab-9d2049914c9e",
+     "30e76ba9-e659-416d-87c2-647bd97bdc37",
+     "ee96155f-bdca-4ff7-a7c5-007c2fd42106",
+     "f16351e2-d938-414f-a94e-fa9d7ec21473",
+     "45c3f85c-b945-4b1e-8af5-061cf347421f",
+     "ca864753-d5e8-4fae-bff4-a6a42c9751d1",
+     "8855131d-0738-4bac-af95-a20cd9a7602e",
+     "9234beab-a54e-4a61-9c0d-1ef168c85f5c",
+     "140b36c1-8c7a-42f0-8e64-f6b7737aa490",
+     "c18c4433-009f-4112-bcd0-e7a2d4c354bb"
+    ],
+    "plan_sha256": "febe27cc50fa3927e978d9b844321c2f5e6a9e0be7f73c62bacd3dca99bd91ef"
+   }
+  },
+  "06f8095e-9b97-4230-bf08-2b75ef6b0708_Data_Quality_Steward.json": {
+   "0": {
+    "questions": [
+     {
+      "id": "changing_facts/2/18",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/85",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/45",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/50",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/24",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/8",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/39",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/56",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/4",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/51",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/4",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/43",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "ffeb3b41-7e08-41fd-b044-2a224cd2fe0a",
+     "5376a2ad-c9a1-4ae0-a97d-5a83816166e5",
+     "a997234f-e821-401c-b29c-634e7b44865c",
+     "2b4565df-7bcc-41a3-bd92-02343a30d69a",
+     "d30309f4-9444-4044-b86c-cf9964574dd2",
+     "c6b8ae4b-46d5-439d-95ac-e8eb8cdb571a",
+     "a184e6de-f556-405b-a0e6-608573630c1a",
+     "051f0111-0dbd-45f2-b9c7-f5ae83f7bd29",
+     "e35614c9-db8f-40a5-8a70-abd8f1994b4a",
+     "41e484ef-1a01-4fe1-9883-949704eb3306",
+     "22d2b609-b239-4f93-b97b-a88c17a27dd5",
+     "01c68d13-beee-4640-8a21-075ef655981f",
+     "b18c0357-f7d9-4c6b-ad33-84eca2a10d65",
+     "49ab184a-2a75-46ca-a00c-d8b539381907",
+     "4c045415-1fe2-4b29-96b1-1f5764816c1a",
+     "3fe3589a-d128-4d59-90e8-e5b820b13398",
+     "544f663b-3a10-4197-9508-947c9f8d5478",
+     "7e858408-17b3-4dbc-b656-739b82f60b1d"
+    ],
+    "plan_sha256": "850183c262ce95e5b93934c2a6e7975884684a0cd17a7aacb7849ca1b6ed059a"
+   },
+   "1": {
+    "questions": [
+     {
+      "id": "changing_facts/2/80",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/32",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/1",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/28",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/3",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/98",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/67",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/8",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/19",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/8",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/50",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/33",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "6477a3a3-76eb-4b1f-8f38-509680d401f4",
+     "c10c9b07-7bf1-40b0-a27a-99883273a68e",
+     "a5099129-275a-4d8f-ba62-78bc9fcfb66e",
+     "0459b92f-4c04-46a8-9256-b68fab5073e9",
+     "49cae55b-9070-4b01-adb1-a27ba03198e9",
+     "e72a4cdc-319b-4de1-9342-22f873c55e72",
+     "c483bd33-f19e-4aa6-b51c-16ab4e241254",
+     "efa8ef8f-9a94-4bfa-99d3-bfc6635c1e7a",
+     "40bfdcc2-4e9a-4d07-b375-a28846889e5d",
+     "50c13777-846f-4fe4-a03d-663b9e04ff6e",
+     "d4531376-6adf-4a16-972a-5cb7ccc5f572",
+     "aaa74dac-e033-46d8-b281-62a3d2694aa4",
+     "82870d4d-7808-4f84-83a0-e837b15de823",
+     "6fecc669-1513-4283-8898-71abc1248e1c",
+     "4a9a7212-8eb5-4b4a-906e-819441dcb5f5",
+     "c6652495-7210-4cb0-be6d-4062d5dcfa7e",
+     "9d8ca6fc-3118-4ddb-830e-c956239fd164",
+     "ce22fee3-9569-4a20-8f21-558476b42e2e"
+    ],
+    "plan_sha256": "98d2ae8313b32be3f72d5ad30fa6f43de0ade9b2cd62700a72fbd2e475c5a827"
+   },
+   "2": {
+    "questions": [
+     {
+      "id": "changing_facts/2/19",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/55",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/76",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/6",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/49",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/12",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "preferences/1/38",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/74",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/23",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/12",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/33",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/4",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "c6b8ae4b-46d5-439d-95ac-e8eb8cdb571a",
+     "023b6bfa-f7ae-4a7c-a9cf-f8961d570792",
+     "73da8f6d-fd29-47a0-b741-71069de562cd",
+     "6bd85bce-b096-4f60-b66a-cfa49817785c",
+     "aeddcc46-1f9b-446b-a26a-794a2821a61f",
+     "f8edc36f-8091-4602-af3b-f352138be56b",
+     "77f9bca3-5b92-4003-b3f5-94245479a691",
+     "caacfda7-d824-4ace-bad0-43734a370cb8",
+     "544f663b-3a10-4197-9508-947c9f8d5478",
+     "45856f34-c6b6-4d6b-b88c-f464e1777904",
+     "b190f91a-b928-4205-a60c-8f47f96b1484",
+     "1dfd60a7-6612-4237-ba2c-93d7477ebb71",
+     "d2251178-2dd9-4935-b0b5-7628c7906899",
+     "49cae55b-9070-4b01-adb1-a27ba03198e9",
+     "f10770bb-90ca-4cf1-83da-91c5a157ce24",
+     "2470d43c-bcbd-442d-85d9-5b2733a13906",
+     "5e9a5360-b41f-4452-b122-f35eac09bb39",
+     "c483bd33-f19e-4aa6-b51c-16ab4e241254",
+     "a16b4d51-ccf3-475d-a7c7-2b8982bc0935",
+     "649680f7-8e20-457f-bd2e-2657f2e6b5e7",
+     "4af3920e-f773-47b4-b86d-8a72080725ca"
+    ],
+    "plan_sha256": "d3e0ca0fd5251af21823f20b0ce32c03c163d55022b2c24ce28867e42030edfa"
+   }
+  },
+  "0b4fb858-701e-4b33-972f-170cc36ffd12_Partner_Success_Manager.json": {
+   "0": {
+    "questions": [
+     {
+      "id": "changing_facts/2/17",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/40",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/35",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/56",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/63",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/2/35",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "preferences/1/81",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/36",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/82",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/30",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/56",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/1/49",
+      "category": "user_facts",
+      "evidence_count": 1
+     }
+    ],
+    "history": [
+     "33bf7d6c-4783-44e9-bfea-d7be7ae266f7",
+     "9293dab6-87fd-4b44-a43e-265048dc2140",
+     "28104e18-35cb-4427-b810-f3e16ceebcb9",
+     "c94cc7aa-c931-4cce-acc1-d441a8f9f6d6",
+     "eae89906-cacf-47b6-96ca-7bf91f7ff3bb",
+     "2ee21e3e-e9dc-419e-b377-c09e6d01b488",
+     "d7e98d18-069b-40d6-865b-59241872e00f",
+     "2a27c874-f610-47f6-958c-db9a4566be38",
+     "2d5b1905-a1c0-44a5-8cdf-487d2d831ab9",
+     "06b4f334-4943-422b-98cb-1fb8350a5b02",
+     "9c632dc3-c3fb-4a1a-bdfb-831d04160262",
+     "a0e3b76e-548e-49e2-9bb4-39360d9d6805",
+     "1137f04e-916d-4b12-b371-bd7a87300c4e",
+     "d64a5390-f6af-4b36-aab4-c06d135d870b",
+     "aaab65fc-388c-49e2-9775-86890a0439d0",
+     "8f9566a6-73fe-494b-8c19-17923bf39121",
+     "ceba1230-2549-4084-b689-a2a0815d695c",
+     "2f112ae7-2a26-4619-98f4-2efcc8488153"
+    ],
+    "plan_sha256": "5d76e27058b1f7b3283448f8c61f6a16bed1138a8292e08f7bfa885cb85cd3ce"
+   },
+   "1": {
+    "questions": [
+     {
+      "id": "changing_facts/2/63",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/30",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/40",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/18",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/2/7",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/50",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/30",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/40",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/22",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/0",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/1/22",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/8",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "28104e18-35cb-4427-b810-f3e16ceebcb9",
+     "89b5230f-0164-4579-bebc-d46831fe0ff1",
+     "93a17d14-9058-443e-ad73-e2bfa3d355d2",
+     "1a22a11d-1d16-4fb4-b7f7-5207d7aa1e36",
+     "8f4231ea-99fb-4270-ba22-a6606ba973d7",
+     "9be95722-c39d-47a4-8c5d-911281d6cd8a",
+     "c43ddc25-9c84-4f12-b7d4-d8ffe6274ac4",
+     "613c5432-2804-4c61-b380-781e31985e5e",
+     "6e5eaa1e-0b09-4202-8da4-fd698e31c0a9",
+     "4e48149d-42d9-4030-a62e-7eaa951ea4e2",
+     "eddd8fe1-c869-4b11-bd04-66f0230a13cf",
+     "8befbb14-bff2-4529-a6d1-661baf717e09",
+     "85eb8f4e-3922-46fa-a444-f1e9ecca051f",
+     "aaab65fc-388c-49e2-9775-86890a0439d0",
+     "9f7a932f-1cfb-4b41-8e1a-4beb1a513534",
+     "4ab315ea-d829-4ad7-8d9f-368743ab87c3",
+     "06a49748-610a-4ea8-8ca9-570508bc0064",
+     "d5b5cd4d-d15e-46b6-81f5-8ddf37544981"
+    ],
+    "plan_sha256": "6dc35292f61ef3e9c6b81d5dbfc11b9c19e6a1bed01c2b8ee6d012b482d821df"
+   },
+   "2": {
+    "questions": [
+     {
+      "id": "changing_facts/2/89",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/46",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/4",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/3",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/6",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/33",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/17",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/29",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/41",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/25",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/5",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/1/78",
+      "category": "user_facts",
+      "evidence_count": 1
+     }
+    ],
+    "history": [
+     "e10155f2-57d1-4da7-9fad-f642286cc796",
+     "eee5bc73-152a-4cd2-9d3c-3e3969b3ed08",
+     "3bd3fc3d-a87d-4594-9033-ac99b52898cc",
+     "b073a20d-303e-46e4-9685-ba6a22276856",
+     "f870c2fd-d941-42e8-96f8-4ca8d7ef48a0",
+     "b65265fb-3c8c-414d-af53-57a084ab8678",
+     "961a1fb5-9bf3-4240-aa3e-ac55d4b0d962",
+     "f25e58f2-4fc0-459c-8fdf-1581f29864dd",
+     "d25dadd4-3a30-4cdd-8599-7dd2ceea3b22",
+     "3afc9399-baa6-4861-b53d-5d768295be74",
+     "7ceff300-67c9-41e3-8a11-6e10e43933a3",
+     "5fb2a0b8-a245-4e2d-bb59-c9fb4bb2395a",
+     "adbf6560-11b7-4864-9fd1-abe3ee627deb",
+     "d4cc1fbe-9a80-409e-995b-7429f18db414",
+     "260a8405-db66-4507-a30a-362417d25f8c",
+     "82c3419f-e7bc-4926-9d51-7642980771d8",
+     "9d221623-685a-4c44-bff7-ff4fd1efa75a"
+    ],
+    "plan_sha256": "460e4267b129391c3353e40552268756b8f1bc8c9a6796815070e68159326aec"
+   }
+  },
+  "0ca7f1fa-ba51-4f86-9c09-21a6ff295db2_Onboarding_Specialist_Support.json": {
+   "0": {
+    "questions": [
+     {
+      "id": "changing_facts/2/89",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/51",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/77",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/24",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/13",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/6",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "preferences/1/39",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/69",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/50",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/8",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/45",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/34",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "f9b32d91-8533-4419-a076-8f607cc99fbd",
+     "c2e967ff-ee31-42ce-908b-87fc2b043dde",
+     "920960ed-49e1-4f63-9134-070f3239ff86",
+     "f8419162-78f7-4c21-9d61-8fc77c15604b",
+     "30fd4485-e400-467c-a8ad-18f937947ed4",
+     "fcc4ecc8-3238-47c4-82e9-188b3c53e7e1",
+     "797f1642-830b-4036-bafa-d688e2bf2540",
+     "4099003f-3afb-46e9-afd3-48b94413ca2d",
+     "bad88c4d-dfed-482a-84e9-3dd89cfff0de",
+     "876bac38-9837-48c2-afcd-33a3ac86f010",
+     "23df66de-45ef-4080-8b3c-c2ad1464df6f",
+     "a2ca1fc2-18a8-4879-a144-adda5abd30e1",
+     "6bf302d3-ddd3-453e-939a-88aa4774f5f1",
+     "6440ee12-b297-432e-841b-9051e02d2263",
+     "9931c3b2-516b-4903-88e8-e591d2257e54",
+     "63be4471-bebc-4bf6-b024-0c7d6cf47791",
+     "938ed57c-af66-424c-b7db-91ca51044aa9",
+     "9b3d69eb-3522-445e-a607-58e0db11539e",
+     "ed05fcd7-c493-42a8-b22d-3c32109e1dc4",
+     "ef355ba6-2935-48fb-abb9-c69fbae6aa04",
+     "c8ac06ae-0cea-4ced-9043-6387b9062cfc"
+    ],
+    "plan_sha256": "4e85faa3cf6098e1516408821db237425e3927901f10f174ae18b0db01f64d28"
+   },
+   "1": {
+    "questions": [
+     {
+      "id": "changing_facts/2/81",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/89",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/97",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/95",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/2/3",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/45",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/46",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/69",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/22",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/45",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/1/12",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/44",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "72aff1ca-da3a-40a6-a555-c08c81e7f45f",
+     "e465306f-d075-4294-af05-1cb95c74d587",
+     "bad88c4d-dfed-482a-84e9-3dd89cfff0de",
+     "af3b7adc-0dfe-4e3f-a766-ba0ab029d540",
+     "c3e6b8c8-4b33-4b7d-96a4-875c45cf2372",
+     "38e0fe0a-84ce-4a11-82bb-36d710190dae",
+     "b93b8056-3ab2-46bb-9ace-eea3ef8699bb",
+     "938ed57c-af66-424c-b7db-91ca51044aa9",
+     "76f711f6-7ac0-4176-809f-5251f922e670",
+     "fcc4ecc8-3238-47c4-82e9-188b3c53e7e1",
+     "ea5f59f4-9a28-4b70-ad9a-cdf091ed44b2",
+     "876bac38-9837-48c2-afcd-33a3ac86f010",
+     "ed05fcd7-c493-42a8-b22d-3c32109e1dc4",
+     "0ceef42f-5490-4dc3-8822-90c929583fa2",
+     "ff55e83f-ad70-41eb-ba4e-0bcf26114682",
+     "8aa832a6-0628-4cb4-b8e1-31abe675c754",
+     "56edfd50-110b-40dc-83db-d580f5a69f21",
+     "045b7906-a1e7-40bb-87de-a1f05c43d2e6"
+    ],
+    "plan_sha256": "2e1da1d76dc44c37c536ec0050c801a519c41a7380eb6294f55fa6c6ceef360f"
+   },
+   "2": {
+    "questions": [
+     {
+      "id": "changing_facts/2/6",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/8",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/60",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/61",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/25",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/40",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/36",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/28",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/15",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/32",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/20",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/47",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "ead6af47-3f7c-4c58-9d2d-bf218af264a5",
+     "8d76fe33-7999-4f18-b750-1a0ab752c41a",
+     "b2ebda55-d5fb-43b6-9aed-446670c9a3ea",
+     "45cbb7cc-9fee-4250-bcce-67f4a83089c3",
+     "a87ef1a7-c4c4-4035-97b7-9030f5ffdded",
+     "613f009f-8f92-4331-8d11-92043a20a5a8",
+     "ddf6de69-cf6b-48ca-a09d-c7c775ca0274",
+     "e638f961-5164-45cb-9083-4f101e9a0736",
+     "02ef34bd-80ea-463a-bc6f-3e70350f1ac5",
+     "a1f268e0-9637-40dc-93aa-336bfe0405bc",
+     "09594493-9f90-4511-b544-2e8c91dd28a3",
+     "11fee5c2-f316-490e-95ef-0fcbef0abdeb",
+     "0cc1e321-dd38-49a2-a4b6-4a2294ce14e0",
+     "b9715794-118f-4321-9f21-2b6ab2cfabb9",
+     "1a7ac99a-4b0a-454d-8822-ddfe1281cee9",
+     "31f45c5c-58dc-4399-ab22-b5b1360e1883",
+     "23246a21-4cbc-40e6-abf1-817ff9f98efe",
+     "5c6c69c1-1b89-4597-a696-2ecfd3b67029"
+    ],
+    "plan_sha256": "e09301c83b2c348a947098420fba829a0bc537b71d4d230e5c1747ebd1015258"
+   }
+  },
+  "13c67407-8805-4283-8f1e-9707c0ae289c_Technical_Account_Manager_TAM.json": {
+   "0": {
+    "questions": [
+     {
+      "id": "changing_facts/2/56",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/26",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/54",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/0",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/39",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/1",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/40",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/32",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/25",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/48",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/1/69",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/10",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "0c14e9b7-3abd-4afb-a3ae-bfeeac30c875",
+     "7b77446c-58fc-45b2-bb4f-a110cfe068a2",
+     "48513880-d759-4f5e-9f9b-df83095851c6",
+     "95fa4d6f-543f-4e88-bcd7-28c100b07d6a",
+     "7d1caf2b-9a5e-49e6-923c-d66166ecf344",
+     "180eda94-e415-42b4-94c1-5de1aeb6502b",
+     "f15c1bf4-0276-4b4b-9f96-f349c22bf71a",
+     "48f3a7be-d7cd-4172-a270-4676f4659b0b",
+     "a87b4540-3fb2-4bde-84a3-c46b44c23319",
+     "5b08453b-30b2-4ff6-ba38-22e81a607976",
+     "7a2559c3-f721-4285-b7b1-be7a85b7dc7e",
+     "89aadfbf-9d42-4043-9dde-fc573528d01a",
+     "f7e89a7f-d101-4ad6-923c-232642c36226",
+     "f02c33b5-1eb5-41e7-8e2d-29185ad34e8d",
+     "58923716-2602-4d40-bdce-fa0acfecc342",
+     "60519cf8-e894-4c32-b7e6-4c54cec78e36",
+     "01c41dbe-e924-4a43-96c5-ec0c7d62a042",
+     "52c949e8-d428-4ee3-9ae0-b2dd9114bc78"
+    ],
+    "plan_sha256": "d32c69b164cbbe6d97a21e38ffd9cacc304d3527eb1a89acaa8760f08037f5d2"
+   },
+   "1": {
+    "questions": [
+     {
+      "id": "changing_facts/2/71",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/22",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/76",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/34",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/44",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/61",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/85",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/72",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/38",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/55",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/43",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/1/54",
+      "category": "user_facts",
+      "evidence_count": 1
+     }
+    ],
+    "history": [
+     "de11775e-9836-4ad9-8d8c-36a96dbb1047",
+     "ff7ef44c-9b9c-4a94-8c7f-374f4778c43a",
+     "d0186c3b-d852-4a51-9e0e-7c9d5bbc3e7b",
+     "9d71aec4-0816-4d47-9429-7787ff5e10d7",
+     "4898b303-2a3e-45a8-8539-709045dbe19b",
+     "f65a9a3a-b2f6-4973-ad9f-ab806b222f04",
+     "040abb8e-2776-475e-b2cc-7a8854599b6c",
+     "69cd8cb1-c960-468b-af3c-c9cec7f04911",
+     "2d88e870-2f84-4356-bcd5-278dbdaea715",
+     "d210b360-14aa-4ec2-bfe0-ce2aad433562",
+     "7d3d1aa7-6171-461a-93ff-7dc3ca822676",
+     "2b4956dc-2e2f-45b1-9635-be7b5264c369",
+     "0e957631-9796-41c5-8fae-b19110d401e1",
+     "d9525f7c-06bf-4d55-8abd-55917612bd23",
+     "a9327ec2-979f-4a8d-9cdd-beae16b0044d",
+     "33439184-6a3f-42a0-82c4-e876b91db261"
+    ],
+    "plan_sha256": "7c26619640299fb5fafe3af43ae5dd36069e83ee07bb42b110e072a80271bddb"
+   },
+   "2": {
+    "questions": [
+     {
+      "id": "changing_facts/2/31",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/49",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/53",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/86",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/16",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/1/53",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/44",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/56",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/60",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/28",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/20",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/2/49",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "f54bd4e6-47ee-4799-97f5-f4df0af9bfc8",
+     "1edf4667-93fe-496c-b551-1f2a4cd50537",
+     "47608be9-a5ab-4222-8ac4-f390f723fd04",
+     "b4af1075-23b4-425b-b730-08757644afeb",
+     "c24c53f9-d5c8-4556-9837-180993e25ff9",
+     "da8464d6-a78d-480f-afbd-2833520528fc",
+     "82db1a12-c9f0-474a-a18c-84c89ec08337",
+     "0a9230eb-509b-4657-ade9-8ad06ee0f628",
+     "8b6ed424-6811-438c-b0fd-247a3829d620",
+     "82274b0e-01a1-40bd-ac1d-13300ab9159b",
+     "cf583751-db9e-49fd-a067-2a1927ff9df8",
+     "15d696e5-02bc-4c24-ac9c-120af6203209",
+     "42a9889d-6c2a-4b0e-9428-374686cad090",
+     "9c7d6b72-dfcb-4d81-8587-42937954f9e0",
+     "58fabcab-0cf5-43ed-9f7a-51400cabec68",
+     "b27e1ba0-d428-42ed-8b30-0be5fb5068bc",
+     "d1520a3f-4c87-496a-ae04-c612c14b94d3"
+    ],
+    "plan_sha256": "97b7e3637f65cd31d17526d3b412cc399af608935b2a1ec8a526c6d63da2e5f0"
+   }
+  },
+  "13f89975-b741-47b1-885c-f6e811ff91c5_Regional_Sales_Director.json": {
+   "0": {
+    "questions": [
+     {
+      "id": "changing_facts/2/95",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/93",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/88",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/59",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/34",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/2/5",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "preferences/1/54",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/30",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/11",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/48",
+      "category": "user_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "user_facts/1/19",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/55",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "4ff7d92d-9043-48de-b089-24ef0cfea306",
+     "e292e719-a86b-4d75-96f5-3d59a5a11a8e",
+     "214c9964-be1d-4d5a-922d-e6856823550f",
+     "c6e9a82b-33b0-4712-a395-41277cbd1ca7",
+     "f211523a-05f6-4d08-9ff1-8de091586324",
+     "6c0372ca-98a0-4bb1-a6d6-4473b68432bf",
+     "41452236-964c-4a17-a19e-34740123f6f1",
+     "f7793652-35ae-4c1f-b6c5-7c6ada760d73",
+     "ce2a049a-f64b-4139-b189-db87c8957b9a",
+     "aac5e991-2fa3-48aa-9afc-0b28beae98f2",
+     "c9f7ee75-8394-469d-a0cd-a0918737c04f",
+     "5590a552-7f4b-48da-a1f1-7fb091782cea",
+     "5ada2bed-f11f-43bd-9d55-e9084d337806",
+     "8e325fee-013d-4ffe-b44a-fe74d5f5055a",
+     "03a8336f-3e0f-4f44-8505-2079d55bc77f",
+     "b045bf0e-8e96-4d0f-abb3-dfd87102eab0",
+     "009055be-9c94-4821-b02e-0a73e56d3b3f",
+     "0c3dcc3a-084f-4f92-8973-292b792dd358",
+     "99e5a8a5-2161-4f96-aefc-47bc9798cb16"
+    ],
+    "plan_sha256": "15c3058499f0aa7b2ea10ba583e5b3ca4fb228005db62b1e9780aa6204c3cde6"
+   },
+   "1": {
+    "questions": [
+     {
+      "id": "changing_facts/2/48",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/30",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/49",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/2",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/2/34",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/46",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/40",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/27",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/37",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/5",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/18",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/14",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "501c9917-2fbe-4cbc-bc20-b5f48d5e25b2",
+     "5e656a1a-7a78-404f-b4ba-702ff81cb0e1",
+     "33801b96-5bb9-4323-b637-7d45d226fbc8",
+     "e4e99a8e-0272-4f6d-814c-e06f59e287c5",
+     "0272fd87-121a-4eea-a23e-aca5f67b0d3f",
+     "e213ffe2-e245-42d3-994f-9b9ada7c2218",
+     "90426af5-151c-46ae-8e13-ffe3faa2f01a",
+     "b6cfe6b2-0e12-4393-b63e-dd25470330ca",
+     "dd66f08d-bc15-4bbb-ae1d-4b3b291e9224",
+     "66f9b0f4-9a8f-40e9-83d6-b135c4b9b138",
+     "57af8f9f-a824-4e51-96fc-d5eef92bf939",
+     "f3e5e84d-cbe1-47d0-82f5-47d683e21eda",
+     "8d406bd9-fe47-4f5d-9d96-60cad0d08176",
+     "b9d530fb-7dff-440b-8212-ccce1382249b",
+     "aa541e28-e210-4f89-87fd-e1c0968ac3b7",
+     "29c7b5e4-f7d0-4566-a75b-025ade5e1945",
+     "7f5779ff-1945-4d74-a20d-a7be401f6dac"
+    ],
+    "plan_sha256": "4fe150eead3dd5a3216b714e83b1ecf6dd4f1909ce1ee6093145cc3b3c968f9d"
+   },
+   "2": {
+    "questions": [
+     {
+      "id": "changing_facts/2/3",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/84",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "changing_facts/2/82",
+      "category": "changing_facts",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/1/50",
+      "category": "abstention",
+      "evidence_count": 1
+     },
+     {
+      "id": "abstention/2/49",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "abstention/2/47",
+      "category": "abstention",
+      "evidence_count": 2
+     },
+     {
+      "id": "preferences/1/64",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/11",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "preferences/1/84",
+      "category": "preferences",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/96",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/1/50",
+      "category": "user_facts",
+      "evidence_count": 1
+     },
+     {
+      "id": "user_facts/2/67",
+      "category": "user_facts",
+      "evidence_count": 2
+     }
+    ],
+    "history": [
+     "b21bd0b3-0d24-4968-87e7-c455ef9a6511",
+     "e460bc81-d1af-4504-bd0e-4e7685fabdf3",
+     "c5e68374-bd8a-4653-8644-de682bc56edb",
+     "bc3eb24a-a0e6-443a-8feb-dfab6c6509f4",
+     "13a743a5-6d8a-4bd1-b391-9bac77fa95e1",
+     "8fc58575-73e5-4339-b7e2-dd9184ad003a",
+     "dccd1bde-ad68-4548-a7be-45a7a3bfbeb8",
+     "adf984b3-5d48-4ea7-936f-d34f8450a126",
+     "677e825f-bdf4-4c14-a644-97f2918ca7bd",
+     "bfe5d914-c435-492a-9949-fc24cb61abb9",
+     "1a3b53f7-f03d-4330-969e-7a7a35a30b3f",
+     "f836042a-e226-4a9b-b2ef-fea47100f7f8",
+     "4ff7d92d-9043-48de-b089-24ef0cfea306",
+     "a4d1f9c5-bae0-4ae6-8117-0987602194ef",
+     "167cc36b-3334-43a3-9a06-e6ebde73468b",
+     "432478de-1289-4da1-a183-f5ea3c157c7f",
+     "f7ac985e-2718-45ec-be39-e04b7197798b",
+     "080dcf2d-f8fe-44a8-9265-86c7682f2ca0"
+    ],
+    "plan_sha256": "e9cd13b236f8d6863e4ca549b03ecbc74af90eeb683d967ee36872077036c428"
+   }
+  }
+ }
+}
