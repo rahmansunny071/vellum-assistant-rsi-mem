@@ -144,10 +144,13 @@ class Candidate:
             if SURFACES[s][1]
         }
         config = {k: v for k, v in sorted(self.config.items()) if not k.startswith(READ_PREFIXES)}
+        # Every site but the main agent runs while memory is built (consolidation calls `recall`
+        # and its turns get v3 selection), so an every-site candidate keys all of them.
+        build_sites = CALL_SITES - {"mainAgent"} if self.overlays_every_site else WRITE_CALL_SITES
         models = {
             site: {"profile": p, **self.profiles[p]}
             for site, p in sorted(self.models.items())
-            if site in WRITE_CALL_SITES
+            if site in build_sites
         }
         out: dict = {"prompts": prompts, "config": config} if prompts or config else {}
         if models:

@@ -19,6 +19,9 @@ from typing import Protocol
 from rsi.snapshots import SnapshotCache, cache_key, file_sha256, source_revision
 from rsi.spec import Spec
 
+BUILT_ON = "built-on-instance"
+"""File in a (persona, seed) folder naming the test instance its builds ran on."""
+
 
 class Runner(Protocol):
     def list_personas(self, split: str) -> list[str]: ...
@@ -121,6 +124,7 @@ class VellumEvalRunner:
             *self.extra_args,
             *(a for cred in self.credentials for a in ("--credential", cred)),
         ]
+        (out / BUILT_ON).write_text(self.instance)
         subprocess.run(args, check=True)
         run_dir = newest_run_dir(out)
         if not key:
@@ -134,6 +138,9 @@ class VellumEvalRunner:
 
     def keep(self, spec: Spec, persona: str, seed: int, out: Path) -> bool:
         """Cache the snapshots of a finished build that is reused instead of run; True if stored."""
+        marker = out / BUILT_ON
+        if not marker.exists() or marker.read_text().strip() != self.instance:
+            return False  # built elsewhere: its snapshot belongs to another bundle's key
         key = self._cache_key(spec, persona, seed)
         return bool(key and self.store_snapshots and self.cache.store(key, out))
 

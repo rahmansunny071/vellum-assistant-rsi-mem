@@ -488,10 +488,10 @@ Each run reports:
 - `rsi diagnose` labels (capture, consolidation, retrieval, answer) and page counts
 - Claude calls and wall time
 
-**Cost.** The `mainAgent` and read-path swaps change only the answering and read path, so they
-reuse the Claude anchor's cached memory snapshots and are fast. The retrospective and
-consolidation swaps rebuild memory: about one spec v2 split each, run in parallel on three test
-instances (`rsi eval --pool`). The swaps run on dev only, and the anchors on dev and test.
+**Cost.** The `mainAgent` swap changes only answering, so it reuses the Claude anchor's cached
+memory snapshots and is fast. The other three rebuild memory: the read-path swap too, because
+consolidation calls `recall` and its turns get v3 selection while memory is built. Each rebuild is
+about one spec v2 split, run in parallel on three test instances (`rsi eval --pool`). The swaps run on dev only, and the anchors on dev and test.
 
 **Tables.** `rsi report anchors --small RUN --claude RUN` writes the anchor table, and
 `rsi report callsites --small RUN --claude RUN --run c-retro=RUN ...` adds each swap's gap

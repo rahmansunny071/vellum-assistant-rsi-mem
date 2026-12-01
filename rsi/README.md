@@ -74,7 +74,10 @@ bundle. Hatch it with `vellum hatch --disable-platform`, give it the same setup 
 instance (MLflow tracing on, the provider connections and profiles every call site uses; see
 Setup), and only then `vellum backup <instance> --output <bundle>`: a bundle with tracing off
 times out every question. The builds then run in parallel, one per instance, and each persona stays on one instance (the
-cache key holds the instance's bundle, so its builds and later runs share snapshots); each instance has its own
+cache key holds the instance's bundle, so its builds and later runs share snapshots). Later runs
+hit the cache only with the same primary instance and the same `--pool` list in the same order.
+A reused build's snapshot is cached only when its folder's `built-on-instance` file names the
+instance it is pinned to. Each instance has its own
 workspace, Qdrant and ports. The record is the same as a serial run's (items in persona, seed
 order). The first failed build stops new builds from starting; builds already running finish,
 and `--run-id` picks up from there. `wall_seconds` counts only the resumed part.
@@ -107,8 +110,10 @@ it was built, so only runs without read-path changes (the baseline, pure write-p
 store snapshots; read-path candidates only reuse them. The exception is a candidate whose
 `[models]` sets every memory call site (the `rsi callsites plan` anchors and swaps): its overlay
 re-sets every read-path key after a restore, so it stores snapshots too, under a key marked
-`every_site` that only such candidates share. `c-answer` and `c-read` then reuse the Claude
-anchor's memory, since they change only read sites. When `--source` has
+`every_site` that only such candidates share. That key also holds the models of `recall` and
+`memoryV3SelectL2`, which run while memory is built (consolidation calls `recall`, and its turns
+get v3 selection), so only `mainAgent` stays out: `c-answer` reuses the Claude anchor's memory, and
+`c-read` builds its own. When `--source` has
 uncommitted changes under `assistant/`, `cli/`, `packages/` or `gateway/` there is no trustworthy
 key, so memory is built fresh. `--no-snapshot-cache` always builds fresh. Delete the cache folder
 to drop every snapshot.
