@@ -6,6 +6,7 @@ import argparse
 import dataclasses
 import json
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -110,7 +111,7 @@ def evaluate(
     ]
     done = {}
     for persona, seed, out in jobs:
-        finished = _finished_run(out, spec)
+        finished = _finished_run(out)
         if finished is not None:
             print(f"rsi: reusing the finished build {out.name}", file=sys.stderr)
             done[(persona, seed)] = finished
@@ -136,13 +137,62 @@ def evaluate(
     return write_record(record, run_root / "record.json")
 
 
-def _finished_run(out: Path, spec: Spec) -> Path | None:
-    """The newest finished vellum_eval run under `out` (summary and scores written), or None."""
+LIMIT_PATTERN = re.compile(
+    r"usage limit|rate limit|rate_limit|limit reached|overloaded_error|too many requests",
+    re.IGNORECASE,
+)
+# A reply is the assistant's own text, so only the limit notice itself counts there.
+REPLY_LIMIT_PATTERN = re.compile(
+    r"usage limit reached|you've hit your (usage )?limit|you've reached your (usage )?limit",
+    re.IGNORECASE,
+)
+
+
+class UsageLimitError(RuntimeError):
+    """A build ran into a model usage or rate limit; resume with `--run-id` after it resets."""
+
+
+def _limit_hit(run_dir: Path) -> bool:
+    """Whether a finished vellum_eval run shows a usage or rate limit.
+
+    Reads ask and judge errors and the reply text in `scores.jsonl` and the build summary, locally
+    and only to match the pattern; nothing is printed or kept.
+    """
+    scores = run_dir / "scores.jsonl"
+    if scores.exists():
+        for line in scores.read_text().splitlines():
+            row = json.loads(line)
+            error, reply = row.get("error"), row.get("reply")
+            if isinstance(error, str) and LIMIT_PATTERN.search(error):
+                return True
+            if isinstance(reply, str) and REPLY_LIMIT_PATTERN.search(reply):
+                return True
+    build = run_dir / "build.json"
+    return build.exists() and bool(LIMIT_PATTERN.search(build.read_text()))
+
+
+def _finished_run(out: Path) -> Path | None:
+    """The newest finished vellum_eval run under `out` that a resume may reuse, or None.
+
+    A run with no scores, or one that shows a usage or rate limit, is built again.
+    """
     try:
         run_dir = newest_run_dir(out)
     except RuntimeError:
         return None
-    return run_dir if (run_dir / "scores.jsonl").exists() else None
+    if not (run_dir / "scores.jsonl").exists() or _limit_hit(run_dir):
+        return None
+    return run_dir
+
+
+def _checked_run(runner: Runner, spec: Spec, persona: str, seed: int, out: Path) -> Path:
+    run_dir = runner.run(spec, persona, seed, out)
+    if _limit_hit(run_dir):
+        raise UsageLimitError(
+            f"{out.name} ran into a usage or rate limit; resume with --run-id after it resets "
+            "(this build is built again)"
+        )
+    return run_dir
 
 
 def _run_jobs(
@@ -153,7 +203,7 @@ def _run_jobs(
     The first failure stops new jobs from starting; jobs already running finish, then it is raised.
     """
     if len(runners) == 1:
-        return [((p, s), runners[0].run(spec, p, s, out)) for p, s, out in jobs]
+        return [((p, s), _checked_run(runners[0], spec, p, s, out)) for p, s, out in jobs]
     free: queue.Queue = queue.Queue()
     for r in runners:
         free.put(r)
@@ -165,7 +215,7 @@ def _run_jobs(
             if failed.is_set():
                 return None
             persona, seed, out = job
-            return (persona, seed), runner.run(spec, persona, seed, out)
+            return (persona, seed), _checked_run(runner, spec, persona, seed, out)
         except BaseException:
             failed.set()
             raise
@@ -1093,6 +1143,9 @@ def main(argv: list[str] | None = None) -> int:
         ) as err:
             print(f"rsi: {err}", file=sys.stderr)
             return 2
+        except UsageLimitError as err:
+            print(f"rsi: {err}", file=sys.stderr)
+            return 3
         except subprocess.CalledProcessError as err:
             print(
                 f"rsi: vellum_eval failed (exit {err.returncode}); see its output above",

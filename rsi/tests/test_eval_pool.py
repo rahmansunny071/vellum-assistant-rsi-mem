@@ -93,3 +93,44 @@ def test_pool_runners(tmp_path):
     for bad in ["i2", f"i1={bundle}", f"i3={tmp_path / 'none'}"]:
         with pytest.raises(CandidateError):
             cli.pool_runners(base, [bad])
+
+
+def test_limit_hit_stops_the_run_and_is_rebuilt_on_resume(repo, tmp_path, fake_runner_cls):
+    def verdict(p, s, q):
+        return "error" if (p, s) == ("p1", 0) else True
+
+    class Limited(fake_runner_cls):
+        def run(self, spec, persona, seed, out):
+            run_dir = super().run(spec, persona, seed, out)
+            if (persona, seed) == ("p1", 0):
+                rows = (
+                    (run_dir / "scores.jsonl")
+                    .read_text()
+                    .replace('"timeout"', '"Claude Code: usage limit reached, resets 4am"')
+                )
+                (run_dir / "scores.jsonl").write_text(rows)
+            return run_dir
+
+    with pytest.raises(cli.UsageLimitError, match="p1-s0"):
+        evaluate(_spec(repo), Limited(["p0", "p1"], verdict), repo=repo, run_id="L", home=tmp_path)
+    again = fake_runner_cls(["p0", "p1"], lambda p, s, q: True)
+
+    def run(spec, persona, seed, out):
+        return fake_runner_cls.run(again, spec, persona, seed, out / "again")
+
+    again.run = run
+    path = evaluate(_spec(repo), again, repo=repo, run_id="L", home=tmp_path)
+    # p0 s0, p0 s1 were kept; the limited p1 s0 and the never-started p1 s1 were built.
+    assert again.calls == [("p1", 0), ("p1", 1)]
+    assert load_record(path)["overall"]["accuracy"] == 1.0
+
+
+def test_ordinary_errors_and_replies_are_not_limits(tmp_path):
+    run_dir = tmp_path / "r"
+    run_dir.mkdir()
+    (run_dir / "scores.jsonl").write_text(
+        '{"error": "turn trace timed out after 900 s"}\n'
+        '{"reply": "Your plan has a quota of 429 calls and a rate limit."}\n'
+    )
+    (run_dir / "build.json").write_text('{"seconds": 429.3}')
+    assert not cli._limit_hit(run_dir)
