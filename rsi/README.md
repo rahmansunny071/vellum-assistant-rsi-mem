@@ -94,7 +94,9 @@ taken from finished records of that spec and split (it refuses records whose pla
 are incomplete). It writes `rsi/eval/splits/<split>-<spec hash>.json`, which holds ids only: per
 persona file and seed, the question ids, categories and evidence counts, the history's
 conversation ids in order, and a sha256 of the plan without its timestamps. Commit it in a PR of
-its own, like the rest of `rsi/eval/`. It also writes a local copy with each build's full
+its own, like the rest of `rsi/eval/`: until it is committed, `rsi eval` refuses to score (the
+evaluator has uncommitted changes). A test-split manifest holds test question ids only, never
+their text, so it doesn't give a tuner the held-out questions. It also writes a local copy with each build's full
 `plan.json` under `~/.vellum-rsi/splits/<split>-<spec hash>/`, which is never committed (it holds
 ConvoMem text). Once a manifest exists, `rsi eval` on that spec and split checks each build's plan
 against it and stops with exit 2 at the first one that differs, so later runs ask exactly the same

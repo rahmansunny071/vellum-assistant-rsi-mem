@@ -312,12 +312,15 @@ def _splits(args) -> int:
     try:
         if args.splits_cmd == "freeze":
             path, local = splits.freeze(roots, paths.repo_root(), force=args.force)
-            print(f"manifest: {path} (commit it in a PR of its own)")
+            print(
+                f"manifest: {path} (commit it in a PR of its own; `rsi eval` refuses to score "
+                "while it is uncommitted)"
+            )
             print(f"plans: {local}")
         else:
             n = splits.check(roots[0], paths.repo_root())
             print(f"{n} builds match the frozen split")
-    except (splits.SplitError, OSError, KeyError) as err:
+    except (splits.SplitError, OSError, KeyError, json.JSONDecodeError) as err:
         print(f"rsi: {err}", file=sys.stderr)
         return 2
     return 0
