@@ -62,6 +62,21 @@ that loads the spec and scores runs (`src/rsi/spec.py`, `src/rsi/record.py`) and
 (`src/rsi/gate.py`). A record must name the exact evaluator that produced it (its `git_sha`). Change
 any of these in a PR of its own.
 
+**Resume and parallel builds.** `--run-id <run>` resumes an eval run: every (persona, seed)
+folder that already holds a finished `vellum_eval` run (`summary.json` and `scores.jsonl`) is
+reused, and only the rest are built. A build stopped part way is built again, and so is one whose
+ask or judge errors, limit notice in a reply, or build summary show a usage or rate limit: such a
+build stops the run (exit 3, `UsageLimitError`) so no new build starts into the limit. Resume with
+`--run-id` after the limit resets. A limit that shows only as a wrong answer is not caught.
+`--pool INSTANCE=BUNDLE` (repeatable) adds another dedicated test instance with its own clean
+bundle. Hatch it with `vellum hatch --disable-platform`, give it the same setup as the primary
+instance (MLflow tracing on, the provider connections and profiles every call site uses; see
+Setup), and only then `vellum backup <instance> --output <bundle>`: a bundle with tracing off
+times out every question. The builds then run in parallel, one per instance; each instance has its own
+workspace, Qdrant and ports. The record is the same as a serial run's (items in persona, seed
+order). The first failed build stops new builds from starting; builds already running finish,
+and `--run-id` picks up from there. `wall_seconds` counts only the resumed part.
+
 **Claude Code token.** A restore wipes the test instance's vault, so call sites on the
 `claude-code` provider lose their token at every persona. Keep the token in
 `~/.vellum-rsi/claude-token` (`chmod 600`, never in the repo): `rsi eval`, `rsi smoke`,

@@ -5,11 +5,15 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import queue
+import re
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from rsi import baseline, callsites, gitstate, judge_serve, ledger, mlflow, paths
@@ -21,7 +25,7 @@ from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
 from rsi.record import RecordError, build_record, load_record, read_run, write_record
-from rsi.runner import Runner, VellumEvalRunner
+from rsi.runner import Runner, VellumEvalRunner, newest_run_dir
 from rsi.snapshots import SnapshotCache
 from rsi.spec import Spec, SpecError, load_spec, with_split
 
@@ -82,10 +86,14 @@ def evaluate(
     run_id: str | None = None,
     home: Path | None = None,
     calibrate: Callable[[Spec], float | None] = judge_mod.check_once,
+    pool: list[Runner] | None = None,
 ) -> Path:
     """Run every (persona, seed) of the spec and write `<home>/runs/<run_id>/record.json`.
 
-    A spec with a judge card re-grades the calibration set first and stops if the judge drifted."""
+    A spec with a judge card re-grades the calibration set first and stops if the judge drifted.
+    With `run_id` of an earlier run, (persona, seed) folders that already hold a finished
+    `vellum_eval` run are reused, not built again. `pool` adds runners on other test instances:
+    the builds then run in parallel, one per instance."""
     check_frozen(repo)
     seeds = seeds if seeds is not None else list(spec.seeds)
     unknown = set(seeds) - set(spec.seeds)
@@ -96,12 +104,24 @@ def evaluate(
     run_root = (home or paths.rsi_home()) / "runs" / run_id
     personas = resolve_personas(spec, runner)
     started = time.time()
-    runs = []
-    for persona in personas:
-        for seed in seeds:
-            out = run_root / "vellum-eval" / f"{paths.safe_name(persona)}-s{seed}"
-            run_dir = runner.run(spec, persona, seed, out)
-            runs.append({"persona": persona, "seed": seed, **read_run(run_dir, spec)})
+    jobs = [
+        (persona, seed, run_root / "vellum-eval" / f"{paths.safe_name(persona)}-s{seed}")
+        for persona in personas
+        for seed in seeds
+    ]
+    done = {}
+    for persona, seed, out in jobs:
+        finished = _finished_run(out)
+        if finished is not None:
+            print(f"rsi: reusing the finished build {out.name}", file=sys.stderr)
+            done[(persona, seed)] = finished
+    todo = [job for job in jobs if (job[0], job[1]) not in done]
+    for (persona, seed), run_dir in _run_jobs(spec, [runner, *(pool or [])], todo):
+        done[(persona, seed)] = run_dir
+    runs = [
+        {"persona": persona, "seed": seed, **read_run(done[(persona, seed)], spec)}
+        for persona, seed, _ in jobs
+    ]
     record = build_record(
         spec,
         runs,
@@ -115,6 +135,107 @@ def evaluate(
     if agreement is not None:
         record["judge_calibration"] = round(agreement, 4)
     return write_record(record, run_root / "record.json")
+
+
+LIMIT_PATTERN = re.compile(
+    r"usage limit|rate limit|rate_limit|limit reached|overloaded_error|too many requests",
+    re.IGNORECASE,
+)
+# A reply is the assistant's own text, so only the limit notice itself counts there.
+REPLY_LIMIT_PATTERN = re.compile(
+    r"usage limit reached|you've hit your (usage )?limit|you've reached your (usage )?limit",
+    re.IGNORECASE,
+)
+
+
+class UsageLimitError(RuntimeError):
+    """A build ran into a model usage or rate limit; resume with `--run-id` after it resets."""
+
+
+def _limit_hit(run_dir: Path) -> bool:
+    """Whether a finished vellum_eval run shows a usage or rate limit.
+
+    Reads ask and judge errors and the reply text in `scores.jsonl` and the build summary, locally
+    and only to match the pattern; nothing is printed or kept.
+    """
+    scores = run_dir / "scores.jsonl"
+    if scores.exists():
+        for line in scores.read_text().splitlines():
+            row = json.loads(line)
+            error, reply = row.get("error"), row.get("reply")
+            if isinstance(error, str) and LIMIT_PATTERN.search(error):
+                return True
+            if isinstance(reply, str) and REPLY_LIMIT_PATTERN.search(reply):
+                return True
+    build = run_dir / "build.json"
+    return build.exists() and bool(LIMIT_PATTERN.search(build.read_text()))
+
+
+def _finished_run(out: Path) -> Path | None:
+    """The newest finished vellum_eval run under `out` that a resume may reuse, or None.
+
+    A run with no scores, or one that shows a usage or rate limit, is built again.
+    """
+    try:
+        run_dir = newest_run_dir(out)
+    except RuntimeError:
+        return None
+    if not (run_dir / "scores.jsonl").exists() or _limit_hit(run_dir):
+        return None
+    return run_dir
+
+
+def _checked_run(runner: Runner, spec: Spec, persona: str, seed: int, out: Path) -> Path:
+    run_dir = runner.run(spec, persona, seed, out)
+    if _limit_hit(run_dir):
+        raise UsageLimitError(
+            f"{out.name} ran into a usage or rate limit; resume with --run-id after it resets "
+            "(this build is built again)"
+        )
+    return run_dir
+
+
+def _run_jobs(
+    spec: Spec, runners: list[Runner], jobs: list[tuple[str, int, Path]]
+) -> list[tuple[tuple[str, int], Path]]:
+    """Run each (persona, seed, out) job on the first free runner; one job per runner at a time.
+
+    The first failure stops new jobs from starting; jobs already running finish, then it is raised.
+    """
+    if len(runners) == 1:
+        return [((p, s), _checked_run(runners[0], spec, p, s, out)) for p, s, out in jobs]
+    free: queue.Queue = queue.Queue()
+    for r in runners:
+        free.put(r)
+    failed = threading.Event()
+
+    def work(job: tuple[str, int, Path]) -> tuple[tuple[str, int], Path] | None:
+        runner = free.get()
+        try:
+            if failed.is_set():
+                return None
+            persona, seed, out = job
+            return (persona, seed), _checked_run(runner, spec, persona, seed, out)
+        except BaseException:
+            failed.set()
+            raise
+        finally:
+            free.put(runner)
+
+    results = []
+    errors = []
+    with ThreadPoolExecutor(max_workers=len(runners)) as ex:
+        for fut in [ex.submit(work, job) for job in jobs]:
+            try:
+                got = fut.result()
+            except Exception as err:  # noqa: BLE001 - re-raised below after every job settles
+                errors.append(err)
+                continue
+            if got is not None:
+                results.append(got)
+    if errors:
+        raise errors[0]
+    return results
 
 
 def format_record(record: dict) -> str:
@@ -327,6 +448,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="backup of the freshly hatched instance, restored before every build",
     )
     _add_credential(e)
+    e.add_argument("--run-id", help="resume this eval run: finished builds are kept, not rebuilt")
+    e.add_argument(
+        "--pool",
+        action="append",
+        default=[],
+        metavar="INSTANCE=BUNDLE",
+        help=(
+            "another dedicated test instance and its own clean bundle; builds run in parallel, "
+            "one per instance (repeatable)"
+        ),
+    )
     e.add_argument(
         "--no-snapshot-cache",
         action="store_true",
@@ -842,6 +974,27 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
     )
 
 
+def pool_runners(runner: VellumEvalRunner, specs: list[str]) -> list[VellumEvalRunner]:
+    """One runner per `--pool INSTANCE=BUNDLE`, like `runner` but on that instance and bundle."""
+    out = []
+    seen = {runner.instance}
+    for spec in specs:
+        name, sep, bundle = spec.partition("=")
+        if not sep or not name or not bundle:
+            raise CandidateError(f"--pool wants INSTANCE=BUNDLE, got {spec!r}")
+        if name in seen:
+            raise CandidateError(f"instance {name} is named twice; each build needs its own")
+        seen.add(name)
+        path = Path(bundle).expanduser()
+        if not path.is_file():
+            raise CandidateError(
+                f"no clean bundle at {path}: hatch {name} fresh, then "
+                f"`vellum backup {name} --output {path}`"
+            )
+        out.append(dataclasses.replace(runner, instance=name, clean_bundle=path))
+    return out
+
+
 def _smoke(args: argparse.Namespace) -> int:
     """One persona, one seed, every call site on one profile: counts, rates and times."""
     try:
@@ -969,6 +1122,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             cand = load_candidate(args.candidate) if args.candidate else None
             runner = make_runner(args, cand)
+            pool = pool_runners(runner, args.pool)
             path = evaluate(
                 spec,
                 runner,
@@ -977,6 +1131,8 @@ def main(argv: list[str] | None = None) -> int:
                 parent=cand.parent if cand else None,
                 candidate_meta=cand.meta() if cand else None,
                 seeds=_parse_seeds(args.seeds),
+                run_id=args.run_id,
+                pool=pool,
             )
         except (
             FrozenEvaluatorError,
@@ -987,6 +1143,9 @@ def main(argv: list[str] | None = None) -> int:
         ) as err:
             print(f"rsi: {err}", file=sys.stderr)
             return 2
+        except UsageLimitError as err:
+            print(f"rsi: {err}", file=sys.stderr)
+            return 3
         except subprocess.CalledProcessError as err:
             print(
                 f"rsi: vellum_eval failed (exit {err.returncode}); see its output above",
