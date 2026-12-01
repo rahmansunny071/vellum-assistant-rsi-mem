@@ -165,7 +165,7 @@ class UsageLimitError(RuntimeError):
 def _limit_hit(run_dir: Path) -> bool:
     """Whether a finished vellum_eval run shows a usage or rate limit.
 
-    Reads ask and judge errors and the reply text in `scores.jsonl` and the build summary, locally
+    Reads ask errors and the reply text in `scores.jsonl` and the build summary, locally
     and only to match the pattern; nothing is printed or kept.
     """
     scores = run_dir / "scores.jsonl"

@@ -72,9 +72,10 @@ build stops the run (exit 3, `UsageLimitError`) so no new build starts into the 
 Answered questions the judge gave no verdict (a judge error, such as `judge-serve` refusing
 with a 502 at a Claude usage limit) are judged again right after the build and again on every
 resume, from the saved answers and without rebuilding; the first fill keeps the original scores
-as `scores.pre-fill.jsonl`. While the judge still fails for a passing reason (HTTP 429 or 5xx,
-no connection, a limit notice) the run stops with exit 3 and the build is kept; a question the
-judge can't grade for a lasting reason stays without a verdict and counts as wrong.
+as `scores.pre-fill.jsonl`. While the judge still fails for a passing reason (an HTTP error from
+`judge-serve`, no connection, a timeout, a limit notice) the run stops with exit 3 and the build
+is kept; a question the judge can't grade for another reason (such as an unreadable verdict) stays
+without a verdict and counts as wrong.
 `--pool INSTANCE=BUNDLE` (repeatable) adds another dedicated test instance with its own clean
 bundle. Hatch it with `vellum hatch --disable-platform`, give it the same setup as the primary
 instance (MLflow tracing on, the provider connections and profiles every call site uses; see

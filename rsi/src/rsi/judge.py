@@ -313,8 +313,11 @@ def regrade(run_root: Path, spec: Spec, *, grade: Grade | None = None) -> dict:
 
 
 # Judge failures that pass with time: the judge server down or refused, or a model usage limit.
+# convomem-arena's grader reports only the exception class name ("HTTPError"); `rsi eval`'s own
+# scores keep the message ("HTTPError: HTTP Error 502: Bad Gateway").
 TRANSIENT_JUDGE_ERROR = re.compile(
-    r"HTTP Error (429|5\d\d)|URLError|Connection|timed out|usage limit|rate limit",
+    r"HTTPError|URLError|TimeoutError|timed out|RemoteDisconnected|IncompleteRead|"
+    r"Connection\w*Error|usage limit|rate limit",
     re.IGNORECASE,
 )
 
@@ -338,6 +341,8 @@ def fill_judge_errors(run_dir: Path, spec: Spec, *, grade: Grade | None = None) 
         return {"missing": 0, "filled": 0, "transient": 0}
     grade = grade or subprocess_grade
     items = [it for it in run_items(run_dir) if it["question_id"] in missing]
+    if not items:
+        return {"missing": len(missing), "filled": 0, "transient": 0}
     verdicts = {
         it["question_id"]: v
         for it, v in zip(items, grade(items, spec.judge_model, spec.judge_base_url), strict=True)
@@ -357,5 +362,7 @@ def fill_judge_errors(run_dir: Path, spec: Spec, *, grade: Grade | None = None) 
     backup = run_dir / "scores.pre-fill.jsonl"
     if not backup.exists():
         backup.write_text(scores.read_text())
-    scores.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    tmp = scores.with_name("scores.jsonl.tmp")
+    tmp.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    os.replace(tmp, scores)
     return {"missing": len(missing), "filled": filled, "transient": transient}

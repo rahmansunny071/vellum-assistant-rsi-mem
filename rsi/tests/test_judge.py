@@ -309,7 +309,8 @@ def test_fill_judges_only_the_missing_verdicts_and_keeps_the_original(tmp_path):
 def test_fill_counts_only_transient_judge_failures(tmp_path):
     spec = v2_spec(tmp_path)
     run = _unjudged_build(tmp_path / "home")
-    errors = iter(["HTTPError: HTTP Error 502: Bad Gateway", "no verdict in the reply"])
+    # convomem-arena's grader reports the exception class name only.
+    errors = iter(["HTTPError", "JSONDecodeError"])
 
     def grade(items, model, base_url):
         return [{"id": it["id"], "right": None, "error": next(errors)} for it in items]
@@ -319,6 +320,19 @@ def test_fill_counts_only_transient_judge_failures(tmp_path):
         "filled": 0,
         "transient": 1,
     }
+
+
+def test_transient_judge_errors_match_both_error_shapes():
+    for text in [
+        "HTTPError",
+        "HTTPError: HTTP Error 502: Bad Gateway",
+        "URLError",
+        "TimeoutError",
+        "RemoteDisconnected",
+        "ConnectionRefusedError",
+    ]:
+        assert judge.TRANSIENT_JUDGE_ERROR.search(text), text
+    assert not judge.TRANSIENT_JUDGE_ERROR.search("JSONDecodeError")
 
 
 def test_fill_leaves_a_v1_spec_alone(repo, tmp_path):
