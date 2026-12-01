@@ -606,7 +606,9 @@ server is down and nothing is lost if logging fails.
 2. It then logs to MLflow when a URL is set (`--mlflow-url` or `RSI_MLFLOW_URL`, loopback only), as
    one run per rsi run in `vellum-rsi-eval`, `vellum-rsi-gepa`, `vellum-rsi-optimize` or
    `vellum-rsi-train`, tagged `rsi.run_id`, `rsi.kind` and `rsi.run_dir`. On success the ledger
-   gets `mlflow: logged`. A failure only prints a warning.
+   gets `mlflow: logged`. A failure only prints a warning. A resumed or re-judged run logs to the
+   same MLflow run; MLflow refuses to change a param, so a param whose value changed (such as
+   `git_sha`) keeps its first value and the new one goes to the tag `rsi.param.<name>`.
 
 ```bash
 uv run rsi mlflow sync [--mlflow-url http://127.0.0.1:5055] [--backfill]

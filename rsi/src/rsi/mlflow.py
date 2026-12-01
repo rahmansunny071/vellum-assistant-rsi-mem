@@ -5,7 +5,9 @@ Vellum's own tracing. Logging failures never fail a run: the run directory and t
 (`rsi.ledger`) are the source, and `rsi mlflow sync` logs whatever is still pending.
 
 Every MLflow run carries the tag `rsi.run_id`, so logging the same rsi run twice finds the first
-MLflow run instead of making a second one.
+MLflow run instead of making a second one. MLflow refuses to change a logged param, so when a
+resumed or re-judged run comes back with a different value (such as `git_sha`), the new value goes
+to the tag `rsi.param.<name>` and the first value stays the param.
 """
 
 from __future__ import annotations
@@ -74,7 +76,8 @@ def experiment_id(api: str, name: str, post: Post, get: Get) -> str:
         return post(f"{api}/experiments/create", {"name": name})["experiment_id"]
 
 
-def find_run(api: str, exp_id: str, rsi_run_id: str, post: Post) -> str | None:
+def find_run(api: str, exp_id: str, rsi_run_id: str, post: Post) -> tuple[str | None, dict]:
+    """The MLflow run logged for `rsi_run_id` and its params, or (None, {})."""
     found = post(
         f"{api}/runs/search",
         {
@@ -84,7 +87,10 @@ def find_run(api: str, exp_id: str, rsi_run_id: str, post: Post) -> str | None:
         },
     )
     runs = found.get("runs") or []
-    return runs[0]["info"]["run_id"] if runs else None
+    if not runs:
+        return None, {}
+    params = {p["key"]: p["value"] for p in (runs[0].get("data") or {}).get("params") or []}
+    return runs[0]["info"]["run_id"], params
 
 
 def log_run(
@@ -105,7 +111,9 @@ def log_run(
         now = int(time.time() * 1000)
         # A run found by its tag may be half-logged (created, then log-batch failed), so the batch
         # and the FINISHED update are always (re)sent; identical params are accepted again.
-        run_id = find_run(api, exp_id, run_name, post)
+        run_id, logged = find_run(api, exp_id, run_name, post)
+        values = {k: str(v)[:500] for k, v in params.items()}
+        changed = {k: v for k, v in values.items() if k in logged and logged[k] != v}
         if not run_id:
             all_tags = {RUN_ID_TAG: run_name, **(tags or {})}
             run = post(
@@ -122,7 +130,8 @@ def log_run(
             f"{api}/runs/log-batch",
             {
                 "run_id": run_id,
-                "params": [{"key": k, "value": str(v)[:500]} for k, v in params.items()],
+                "params": [{"key": k, "value": v} for k, v in values.items() if k not in changed],
+                "tags": [{"key": f"rsi.param.{k}", "value": v} for k, v in changed.items()],
                 "metrics": [
                     {"key": k, "value": float(v), "timestamp": now, "step": 0}
                     for k, v in metrics.items()

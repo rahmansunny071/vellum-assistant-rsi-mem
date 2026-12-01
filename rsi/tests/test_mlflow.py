@@ -4,8 +4,9 @@ from rsi.mlflow import entry_logger, is_loopback, log_run
 class FakeMlflow:
     """Records REST calls; `get-by-name` is a GET, as in MLflow 3 (POST to it is the 405 in #42)."""
 
-    def __init__(self, experiments=None, existing_runs=None, down=False):
+    def __init__(self, experiments=None, existing_runs=None, down=False, params=None):
         self.experiments = dict(experiments or {})
+        self.params = dict(params or {})  # mlflow run id -> logged params
         self.runs = dict(existing_runs or {})  # rsi run id -> mlflow run id
         self.down = down
         self.calls: list[tuple[str, str, dict]] = []
@@ -31,7 +32,10 @@ class FakeMlflow:
         if path == "runs/search":
             rsi_id = body["filter"].split("'")[1]
             hit = self.runs.get(rsi_id)
-            return {"runs": [{"info": {"run_id": hit}}]} if hit else {}
+            if not hit:
+                return {}
+            logged = [{"key": k, "value": v} for k, v in self.params.get(hit, {}).items()]
+            return {"runs": [{"info": {"run_id": hit}, "data": {"params": logged}}]}
         if path == "runs/create":
             rsi_id = next(t["value"] for t in body["tags"] if t["key"] == "rsi.run_id")
             self.runs[rsi_id] = f"m-{rsi_id}"
@@ -113,3 +117,17 @@ def test_half_logged_run_is_completed_on_retry():
     assert sum(p == "runs/create" for _, p, _ in fake.calls) == 1
     assert sum(p == "runs/log-batch" for _, p, _ in fake.calls) == 1
     assert any(p == "runs/update" for _, p, _ in fake.calls)
+
+
+def test_a_changed_param_on_a_logged_run_goes_to_a_tag():
+    fake = FakeMlflow(
+        experiments={"e": "1"},
+        existing_runs={"r": "m-old"},
+        params={"m-old": {"git_sha": "aaa", "split": "dev"}},
+    )
+    params = {"git_sha": "bbb", "split": "dev", "seeds": "[0, 1]"}
+    assert log_run("http://127.0.0.1:1", "e", "r", params, {"x": 1.0}, post=fake.post, get=fake.get)
+    batch = next(b for m, p, b in fake.calls if p == "runs/log-batch")
+    assert {p["key"] for p in batch["params"]} == {"split", "seeds"}
+    assert batch["tags"] == [{"key": "rsi.param.git_sha", "value": "bbb"}]
+    assert [m["key"] for m in batch["metrics"]] == ["x"]
