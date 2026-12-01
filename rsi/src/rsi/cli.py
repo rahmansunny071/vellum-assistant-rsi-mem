@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import queue
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from rsi import baseline, callsites, gitstate, judge_serve, ledger, mlflow, paths
@@ -21,7 +24,7 @@ from rsi.candidate import Candidate, CandidateError, load_candidate
 from rsi.diagnose import diagnose, format_failures
 from rsi.gate import CompareError, compare, format_verdict
 from rsi.record import RecordError, build_record, load_record, read_run, write_record
-from rsi.runner import Runner, VellumEvalRunner
+from rsi.runner import Runner, VellumEvalRunner, newest_run_dir
 from rsi.snapshots import SnapshotCache
 from rsi.spec import Spec, SpecError, load_spec, with_split
 
@@ -82,10 +85,14 @@ def evaluate(
     run_id: str | None = None,
     home: Path | None = None,
     calibrate: Callable[[Spec], float | None] = judge_mod.check_once,
+    pool: list[Runner] | None = None,
 ) -> Path:
     """Run every (persona, seed) of the spec and write `<home>/runs/<run_id>/record.json`.
 
-    A spec with a judge card re-grades the calibration set first and stops if the judge drifted."""
+    A spec with a judge card re-grades the calibration set first and stops if the judge drifted.
+    With `run_id` of an earlier run, (persona, seed) folders that already hold a finished
+    `vellum_eval` run are reused, not built again. `pool` adds runners on other test instances:
+    the builds then run in parallel, one per instance."""
     check_frozen(repo)
     seeds = seeds if seeds is not None else list(spec.seeds)
     unknown = set(seeds) - set(spec.seeds)
@@ -96,12 +103,24 @@ def evaluate(
     run_root = (home or paths.rsi_home()) / "runs" / run_id
     personas = resolve_personas(spec, runner)
     started = time.time()
-    runs = []
-    for persona in personas:
-        for seed in seeds:
-            out = run_root / "vellum-eval" / f"{paths.safe_name(persona)}-s{seed}"
-            run_dir = runner.run(spec, persona, seed, out)
-            runs.append({"persona": persona, "seed": seed, **read_run(run_dir, spec)})
+    jobs = [
+        (persona, seed, run_root / "vellum-eval" / f"{paths.safe_name(persona)}-s{seed}")
+        for persona in personas
+        for seed in seeds
+    ]
+    done = {}
+    for persona, seed, out in jobs:
+        finished = _finished_run(out, spec)
+        if finished is not None:
+            print(f"rsi: reusing the finished build {out.name}", file=sys.stderr)
+            done[(persona, seed)] = finished
+    todo = [job for job in jobs if (job[0], job[1]) not in done]
+    for (persona, seed), run_dir in _run_jobs(spec, [runner, *(pool or [])], todo):
+        done[(persona, seed)] = run_dir
+    runs = [
+        {"persona": persona, "seed": seed, **read_run(done[(persona, seed)], spec)}
+        for persona, seed, _ in jobs
+    ]
     record = build_record(
         spec,
         runs,
@@ -115,6 +134,58 @@ def evaluate(
     if agreement is not None:
         record["judge_calibration"] = round(agreement, 4)
     return write_record(record, run_root / "record.json")
+
+
+def _finished_run(out: Path, spec: Spec) -> Path | None:
+    """The newest finished vellum_eval run under `out` (summary and scores written), or None."""
+    try:
+        run_dir = newest_run_dir(out)
+    except RuntimeError:
+        return None
+    return run_dir if (run_dir / "scores.jsonl").exists() else None
+
+
+def _run_jobs(
+    spec: Spec, runners: list[Runner], jobs: list[tuple[str, int, Path]]
+) -> list[tuple[tuple[str, int], Path]]:
+    """Run each (persona, seed, out) job on the first free runner; one job per runner at a time.
+
+    The first failure stops new jobs from starting; jobs already running finish, then it is raised.
+    """
+    if len(runners) == 1:
+        return [((p, s), runners[0].run(spec, p, s, out)) for p, s, out in jobs]
+    free: queue.Queue = queue.Queue()
+    for r in runners:
+        free.put(r)
+    failed = threading.Event()
+
+    def work(job: tuple[str, int, Path]) -> tuple[tuple[str, int], Path] | None:
+        runner = free.get()
+        try:
+            if failed.is_set():
+                return None
+            persona, seed, out = job
+            return (persona, seed), runner.run(spec, persona, seed, out)
+        except BaseException:
+            failed.set()
+            raise
+        finally:
+            free.put(runner)
+
+    results = []
+    errors = []
+    with ThreadPoolExecutor(max_workers=len(runners)) as ex:
+        for fut in [ex.submit(work, job) for job in jobs]:
+            try:
+                got = fut.result()
+            except Exception as err:  # noqa: BLE001 - re-raised below after every job settles
+                errors.append(err)
+                continue
+            if got is not None:
+                results.append(got)
+    if errors:
+        raise errors[0]
+    return results
 
 
 def format_record(record: dict) -> str:
@@ -327,6 +398,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="backup of the freshly hatched instance, restored before every build",
     )
     _add_credential(e)
+    e.add_argument("--run-id", help="resume this eval run: finished builds are kept, not rebuilt")
+    e.add_argument(
+        "--pool",
+        action="append",
+        default=[],
+        metavar="INSTANCE=BUNDLE",
+        help=(
+            "another dedicated test instance and its own clean bundle; builds run in parallel, "
+            "one per instance (repeatable)"
+        ),
+    )
     e.add_argument(
         "--no-snapshot-cache",
         action="store_true",
@@ -842,6 +924,27 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
     )
 
 
+def pool_runners(runner: VellumEvalRunner, specs: list[str]) -> list[VellumEvalRunner]:
+    """One runner per `--pool INSTANCE=BUNDLE`, like `runner` but on that instance and bundle."""
+    out = []
+    seen = {runner.instance}
+    for spec in specs:
+        name, sep, bundle = spec.partition("=")
+        if not sep or not name or not bundle:
+            raise CandidateError(f"--pool wants INSTANCE=BUNDLE, got {spec!r}")
+        if name in seen:
+            raise CandidateError(f"instance {name} is named twice; each build needs its own")
+        seen.add(name)
+        path = Path(bundle).expanduser()
+        if not path.is_file():
+            raise CandidateError(
+                f"no clean bundle at {path}: hatch {name} fresh, then "
+                f"`vellum backup {name} --output {path}`"
+            )
+        out.append(dataclasses.replace(runner, instance=name, clean_bundle=path))
+    return out
+
+
 def _smoke(args: argparse.Namespace) -> int:
     """One persona, one seed, every call site on one profile: counts, rates and times."""
     try:
@@ -969,6 +1072,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             cand = load_candidate(args.candidate) if args.candidate else None
             runner = make_runner(args, cand)
+            pool = pool_runners(runner, args.pool)
             path = evaluate(
                 spec,
                 runner,
@@ -977,6 +1081,8 @@ def main(argv: list[str] | None = None) -> int:
                 parent=cand.parent if cand else None,
                 candidate_meta=cand.meta() if cand else None,
                 seeds=_parse_seeds(args.seeds),
+                run_id=args.run_id,
+                pool=pool,
             )
         except (
             FrozenEvaluatorError,

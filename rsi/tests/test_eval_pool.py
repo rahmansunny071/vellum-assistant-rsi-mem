@@ -1,0 +1,95 @@
+"""`rsi eval --pool` and `--run-id` resume: parallel builds and reused finished builds."""
+
+import threading
+import time
+
+import pytest
+
+from rsi import cli
+from rsi.candidate import CandidateError
+from rsi.cli import evaluate
+from rsi.record import load_record
+from rsi.runner import VellumEvalRunner
+from rsi.spec import load_spec
+
+
+def _spec(repo):
+    return load_spec(repo / "rsi/eval/spec.toml")
+
+
+def test_pool_runs_builds_in_parallel_and_matches_serial(repo, tmp_path, fake_runner_cls):
+    def right(p, s, q):
+        return q.endswith("-0") or p == "p1"
+
+    serial = evaluate(
+        _spec(repo), fake_runner_cls(["p0", "p1"], right), repo=repo, run_id="s", home=tmp_path
+    )
+    active = {"now": 0, "max": 0}
+    lock = threading.Lock()
+
+    class Slow(fake_runner_cls):
+        def run(self, spec, persona, seed, out):
+            with lock:
+                active["now"] += 1
+                active["max"] = max(active["max"], active["now"])
+            time.sleep(0.05)
+            try:
+                return super().run(spec, persona, seed, out)
+            finally:
+                with lock:
+                    active["now"] -= 1
+
+    a, b = Slow(["p0", "p1"], right), Slow(["p0", "p1"], right)
+    par = evaluate(_spec(repo), a, repo=repo, run_id="p", home=tmp_path, pool=[b])
+    assert active["max"] == 2
+    assert len(a.calls) + len(b.calls) == 4 and a.calls and b.calls
+    rs, rp = load_record(serial), load_record(par)
+    assert rs["categories"] == rp["categories"] and rs["per_seed"] == rp["per_seed"]
+    # Items keep the serial (persona, seed) order whatever order the builds finished in.
+    assert [(i["persona"], i["seed"]) for i in rs["items"]] == [
+        (i["persona"], i["seed"]) for i in rp["items"]
+    ]
+
+
+def test_resume_reuses_finished_builds(repo, tmp_path, fake_runner_cls):
+    first = fake_runner_cls(["p0", "p1"], lambda p, s, q: True)
+    evaluate(_spec(repo), first, repo=repo, run_id="r", home=tmp_path)
+    # Drop one build's scores, as if it was stopped before scoring.
+    root = tmp_path / "runs" / "r" / "vellum-eval"
+    (next((root / "p1-s1").iterdir()) / "scores.jsonl").unlink()
+    second = fake_runner_cls(["p0", "p1"], lambda p, s, q: True)
+
+    def run(spec, persona, seed, out):
+        # A fresh vellum_eval run dir next to the unfinished one.
+        return fake_runner_cls.run(second, spec, persona, seed, out / "again")
+
+    second.run = run
+    path = evaluate(_spec(repo), second, repo=repo, run_id="r", home=tmp_path)
+    assert second.calls == [("p1", 1)]
+    assert load_record(path)["overall"]["n"] == 16
+
+
+def test_failure_stops_new_builds(repo, tmp_path, fake_runner_cls):
+    class Boom(fake_runner_cls):
+        def run(self, spec, persona, seed, out):
+            if (persona, seed) == ("p0", 0):
+                raise RuntimeError("usage limit")
+            time.sleep(0.05)
+            return super().run(spec, persona, seed, out)
+
+    a, b = Boom(["p0", "p1"], lambda p, s, q: True), Boom(["p0", "p1"], lambda p, s, q: True)
+    with pytest.raises(RuntimeError, match="usage limit"):
+        evaluate(_spec(repo), a, repo=repo, run_id="f", home=tmp_path, pool=[b])
+    # At most the one build already running on the other instance finished.
+    assert len(a.calls) + len(b.calls) <= 2
+
+
+def test_pool_runners(tmp_path):
+    bundle = tmp_path / "b2.vbundle"
+    bundle.write_text("x")
+    base = VellumEvalRunner(source=tmp_path, instance="i1", clean_bundle=tmp_path / "b1")
+    (pool,) = cli.pool_runners(base, [f"i2={bundle}"])
+    assert pool.instance == "i2" and pool.clean_bundle == bundle and pool.source == tmp_path
+    for bad in ["i2", f"i1={bundle}", f"i3={tmp_path / 'none'}"]:
+        with pytest.raises(CandidateError):
+            cli.pool_runners(base, [bad])
