@@ -273,3 +273,71 @@ def test_cli_regrade_logs_to_the_ledger(tmp_path, monkeypatch):
     entries = [e for k, e in ledger.latest(home).items() if k.startswith("m4-regrade-")]
     assert entries and entries[0]["kind"] == "regrade"
     assert "user_facts_agreement" in entries[0]["metrics"]
+
+
+def _unjudged_build(home: Path) -> Path:
+    """A build where two answered questions got a judge error and one was never answered."""
+    root = make_record(home, "fill")
+    run = root / "vellum-eval" / "p_0.json-s0" / "20261130-1"
+    rows = [json.loads(x) for x in (run / "scores.jsonl").read_text().splitlines()]
+    for r in rows[:2]:
+        r["right"] = None
+        r["judge_error"] = "HTTPError: HTTP Error 502: Bad Gateway"
+    (run / "scores.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return run
+
+
+def test_fill_judges_only_the_missing_verdicts_and_keeps_the_original(tmp_path):
+    spec = v2_spec(tmp_path)
+    run = _unjudged_build(tmp_path / "home")
+    original = (run / "scores.jsonl").read_text()
+    grade = FakeGrade(lambda it: True)
+    result = judge.fill_judge_errors(run, spec, grade=grade)
+    assert result == {"missing": 2, "filled": 2, "transient": 0}
+    assert grade.calls == [("http://127.0.0.1:8765/v1", 2)]
+    rows = [json.loads(x) for x in (run / "scores.jsonl").read_text().splitlines()]
+    assert [r.get("right") for r in rows[:2]] == [True, True]
+    assert all("judge_error" not in r for r in rows[:2])
+    assert rows[-1]["error"] == "t" and "right" not in rows[-1]  # never answered: left alone
+    assert (run / "scores.pre-fill.jsonl").read_text() == original
+    # Nothing left to fill: no judge call, and the backup still holds the first scores.
+    assert judge.fill_judge_errors(run, spec, grade=grade)["missing"] == 0
+    assert len(grade.calls) == 1
+    assert (run / "scores.pre-fill.jsonl").read_text() == original
+
+
+def test_fill_counts_only_transient_judge_failures(tmp_path):
+    spec = v2_spec(tmp_path)
+    run = _unjudged_build(tmp_path / "home")
+    # convomem-arena's grader reports the exception class name only.
+    errors = iter(["HTTPError", "JSONDecodeError"])
+
+    def grade(items, model, base_url):
+        return [{"id": it["id"], "right": None, "error": next(errors)} for it in items]
+
+    assert judge.fill_judge_errors(run, spec, grade=grade) == {
+        "missing": 2,
+        "filled": 0,
+        "transient": 1,
+    }
+
+
+def test_transient_judge_errors_match_both_error_shapes():
+    for text in [
+        "HTTPError",
+        "HTTPError: HTTP Error 502: Bad Gateway",
+        "URLError",
+        "TimeoutError",
+        "RemoteDisconnected",
+        "ConnectionRefusedError",
+    ]:
+        assert judge.TRANSIENT_JUDGE_ERROR.search(text), text
+    assert not judge.TRANSIENT_JUDGE_ERROR.search("JSONDecodeError")
+
+
+def test_fill_leaves_a_v1_spec_alone(repo, tmp_path):
+    from rsi.spec import load_spec
+
+    run = _unjudged_build(tmp_path / "home")
+    spec = load_spec(repo / "rsi/eval/spec.toml")
+    assert judge.fill_judge_errors(run, spec, grade=FakeGrade())["missing"] == 0

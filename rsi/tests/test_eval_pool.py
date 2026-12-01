@@ -158,3 +158,28 @@ def test_reused_builds_are_kept_in_the_cache_by_their_home_instance(
     evaluate(_spec(repo), a, repo=repo, run_id="k", home=tmp_path, pool=[b])
     assert sorted(kept) == [("a", "p0", 0), ("a", "p0", 1), ("b", "p1", 0), ("b", "p1", 1)]
     assert a.calls == [] and b.calls == []
+
+
+def test_judge_outage_stops_the_run_and_resume_judges_without_rebuilding(
+    repo, tmp_path, fake_runner_cls, monkeypatch
+):
+    from rsi import judge
+
+    judge_up = False
+    filled = []
+
+    def fill(run_dir, spec):
+        filled.append(run_dir.parent.name)
+        return {"missing": 1, "filled": int(judge_up), "transient": int(not judge_up)}
+
+    monkeypatch.setattr(judge, "fill_judge_errors", fill)
+    runner = fake_runner_cls(["p0", "p1"], lambda p, s, q: True)
+    with pytest.raises(cli.UsageLimitError, match="p0-s0: the judge still fails"):
+        evaluate(_spec(repo), runner, repo=repo, run_id="J", home=tmp_path)
+    assert runner.calls == [("p0", 0)]
+    judge_up = True
+    again = fake_runner_cls(["p0", "p1"], lambda p, s, q: True)
+    evaluate(_spec(repo), again, repo=repo, run_id="J", home=tmp_path)
+    # The judged-out build is kept and only re-judged; the never-started one is built.
+    assert again.calls == [("p0", 1), ("p1", 0), ("p1", 1)]
+    assert filled.count("p0-s0") == 2

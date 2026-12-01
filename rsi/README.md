@@ -66,9 +66,16 @@ any of these in a PR of its own.
 folder that already holds a finished `vellum_eval` run (`summary.json` and `scores.jsonl`) is
 reused (and their snapshots cached when the candidate stores snapshots), and only the rest are
 built. A build stopped part way is built again, and so is one whose
-ask or judge errors, limit notice in a reply, or build summary show a usage or rate limit: such a
+ask errors, limit notice in a reply, or build summary show a usage or rate limit: such a
 build stops the run (exit 3, `UsageLimitError`) so no new build starts into the limit. Resume with
 `--run-id` after the limit resets. A limit that shows only as a wrong answer is not caught.
+Answered questions the judge gave no verdict (a judge error, such as `judge-serve` refusing
+with a 502 at a Claude usage limit) are judged again right after the build and again on every
+resume, from the saved answers and without rebuilding; the first fill keeps the original scores
+as `scores.pre-fill.jsonl`. While the judge still fails for a passing reason (an HTTP error from
+`judge-serve`, no connection, a timeout, a limit notice) the run stops with exit 3 and the build
+is kept; a question the judge can't grade for another reason (such as an unreadable verdict) stays
+without a verdict and counts as wrong.
 `--pool INSTANCE=BUNDLE` (repeatable) adds another dedicated test instance with its own clean
 bundle. Hatch it with `vellum hatch --disable-platform`, give it the same setup as the primary
 instance (MLflow tracing on, the provider connections and profiles every call site uses; see

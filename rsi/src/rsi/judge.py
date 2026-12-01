@@ -15,6 +15,9 @@ the judge is the card's model at the card's `base_url` (`rsi judge-serve`).
   `regrade-<card hash>.json` next to `record.json`: per category the old and new accuracy over the
   answered questions, and how often the two judges agreed where both gave a verdict (counts and
   rates only; unanswered questions are counted as `ask_errors`).
+- **fill**: `rsi eval` re-judges, in place, the answered questions of a build that got no verdict
+  (`fill_judge_errors`), so a judge outage doesn't count as wrong answers. The first fill keeps
+  the original scores as `scores.pre-fill.jsonl`.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shlex
 import subprocess
 import sys
@@ -306,3 +310,59 @@ def regrade(run_root: Path, spec: Spec, *, grade: Grade | None = None) -> dict:
     }
     (run_root / f"regrade-{tag}.json").write_text(json.dumps(summary, indent=1, sort_keys=True))
     return summary
+
+
+# Judge failures that pass with time: the judge server down or refused, or a model usage limit.
+# convomem-arena's grader reports only the exception class name ("HTTPError"); `rsi eval`'s own
+# scores keep the message ("HTTPError: HTTP Error 502: Bad Gateway").
+TRANSIENT_JUDGE_ERROR = re.compile(
+    r"HTTPError|URLError|TimeoutError|timed out|RemoteDisconnected|IncompleteRead|"
+    r"Connection\w*Error|usage limit|rate limit",
+    re.IGNORECASE,
+)
+
+
+def _unjudged(row: dict) -> bool:
+    return "error" not in row and row.get("right") is None
+
+
+def fill_judge_errors(run_dir: Path, spec: Spec, *, grade: Grade | None = None) -> dict:
+    """Re-judge the answered questions of one build that have no verdict; rewrite its scores.
+
+    Returns `{"missing", "filled", "transient"}`: questions without a verdict before, verdicts
+    filled, and those still failing with a transient judge error. A v1 spec (no card) is left
+    as is."""
+    scores = run_dir / "scores.jsonl"
+    if not spec.judge_card or not scores.is_file():
+        return {"missing": 0, "filled": 0, "transient": 0}
+    rows = [json.loads(line) for line in scores.read_text().splitlines() if line.strip()]
+    missing = {r["question_id"] for r in rows if _unjudged(r)}
+    if not missing:
+        return {"missing": 0, "filled": 0, "transient": 0}
+    grade = grade or subprocess_grade
+    items = [it for it in run_items(run_dir) if it["question_id"] in missing]
+    if not items:
+        return {"missing": len(missing), "filled": 0, "transient": 0}
+    verdicts = {
+        it["question_id"]: v
+        for it, v in zip(items, grade(items, spec.judge_model, spec.judge_base_url), strict=True)
+    }
+    filled = transient = 0
+    for row in rows:
+        v = verdicts.get(row["question_id"])
+        if not _unjudged(row) or v is None:
+            continue
+        if v["right"] is not None:
+            row["right"] = v["right"]
+            row.pop("judge_error", None)
+            filled += 1
+        else:
+            row["judge_error"] = v.get("error") or row.get("judge_error")
+            transient += bool(TRANSIENT_JUDGE_ERROR.search(str(row["judge_error"] or "")))
+    backup = run_dir / "scores.pre-fill.jsonl"
+    if not backup.exists():
+        backup.write_text(scores.read_text())
+    tmp = scores.with_name("scores.jsonl.tmp")
+    tmp.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    os.replace(tmp, scores)
+    return {"missing": len(missing), "filled": filled, "transient": transient}

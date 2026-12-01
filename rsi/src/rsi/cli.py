@@ -126,6 +126,8 @@ def evaluate(
     ]
     for (persona, seed), run_dir in _run_jobs(spec, runners, queues):
         done[(persona, seed)] = run_dir
+    for persona, seed, out in jobs:
+        _fill_verdicts(spec, done[(persona, seed)], out.name)
     runs = [
         {"persona": persona, "seed": seed, **read_run(done[(persona, seed)], spec)}
         for persona, seed, _ in jobs
@@ -163,7 +165,7 @@ class UsageLimitError(RuntimeError):
 def _limit_hit(run_dir: Path) -> bool:
     """Whether a finished vellum_eval run shows a usage or rate limit.
 
-    Reads ask and judge errors and the reply text in `scores.jsonl` and the build summary, locally
+    Reads ask errors and the reply text in `scores.jsonl` and the build summary, locally
     and only to match the pattern; nothing is printed or kept.
     """
     scores = run_dir / "scores.jsonl"
@@ -193,6 +195,25 @@ def _finished_run(out: Path) -> Path | None:
     return run_dir
 
 
+def _fill_verdicts(spec: Spec, run_dir: Path, name: str) -> None:
+    """Re-judge a build's answered questions that got no verdict; stop while the judge is down.
+
+    Questions the judge still fails on for a lasting reason stay without a verdict (wrong)."""
+    result = judge_mod.fill_judge_errors(run_dir, spec)
+    if result["missing"]:
+        print(
+            f"rsi: {name}: re-judged {result['missing']} questions without a verdict, "
+            f"{result['filled']} filled",
+            file=sys.stderr,
+        )
+    if result["transient"]:
+        raise UsageLimitError(
+            f"{name}: the judge still fails on {result['transient']} questions (server down or "
+            "usage limit); resume with --run-id once it is back (the build is kept, only the "
+            "missing verdicts are judged again)"
+        )
+
+
 def _checked_run(runner: Runner, spec: Spec, persona: str, seed: int, out: Path) -> Path:
     run_dir = runner.run(spec, persona, seed, out)
     if _limit_hit(run_dir):
@@ -200,6 +221,7 @@ def _checked_run(runner: Runner, spec: Spec, persona: str, seed: int, out: Path)
             f"{out.name} ran into a usage or rate limit; resume with --run-id after it resets "
             "(this build is built again)"
         )
+    _fill_verdicts(spec, run_dir, out.name)
     return run_dir
 
 
