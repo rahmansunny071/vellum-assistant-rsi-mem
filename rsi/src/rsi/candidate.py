@@ -119,6 +119,23 @@ class Candidate:
             return True
         return any(key.startswith(READ_PREFIXES) for key in self.config)
 
+    @property
+    def overlays_every_site(self) -> bool:
+        """True when `[models]` sets every memory call site and nothing else touches the read path.
+
+        Such a candidate re-sets every read-path key a snapshot could carry, so its snapshots can be
+        shared with candidates of the same kind (the write signature marks them)."""
+        if set(self.models) != set(CALL_SITES):
+            return False
+        if any(not SURFACES[s][1] for s in self.prompts):
+            return False
+        return not any(key.startswith(READ_PREFIXES) for key in self.config)
+
+    @property
+    def snapshot_shareable(self) -> bool:
+        """Whether the memory snapshots this candidate builds may be cached for others."""
+        return not self.has_read_path or self.overlays_every_site
+
     def write_signature(self) -> dict:
         """What of this candidate shapes the built memory: write-path prompt hashes and keys."""
         prompts = {
@@ -127,14 +144,19 @@ class Candidate:
             if SURFACES[s][1]
         }
         config = {k: v for k, v in sorted(self.config.items()) if not k.startswith(READ_PREFIXES)}
+        # Every site but the main agent runs while memory is built (consolidation calls `recall`
+        # and its turns get v3 selection), so an every-site candidate keys all of them.
+        build_sites = CALL_SITES - {"mainAgent"} if self.overlays_every_site else WRITE_CALL_SITES
         models = {
             site: {"profile": p, **self.profiles[p]}
             for site, p in sorted(self.models.items())
-            if site in WRITE_CALL_SITES
+            if site in build_sites
         }
         out: dict = {"prompts": prompts, "config": config} if prompts or config else {}
         if models:
             out = {"prompts": prompts, "config": config, "models": models}
+            if self.overlays_every_site:
+                out["every_site"] = True
         return out
 
     def _dest(self, surface: str) -> str:

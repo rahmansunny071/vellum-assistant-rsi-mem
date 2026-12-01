@@ -268,3 +268,63 @@ def test_callsites_plan_writes_anchors_and_swaps(tmp_path, capsys):
     (out / "s-read" / "candidate.toml").write_text('id = "x"\n[config]\n"memory.a" = 1\n')
     assert cli.main(["callsites", "plan", "--out", str(out)]) == 2
     assert cli.main(["callsites", "plan", "--out", str(out), "--force"]) == 0
+
+
+def test_every_site_candidates_share_snapshots(tmp_path):
+    from rsi.candidate import CALL_SITES
+
+    def every(name, answer):
+        body = "\n".join(
+            f'{site} = "{answer if site == "mainAgent" else "claude-sonnet"}"'
+            for site in sorted(CALL_SITES)
+        )
+        return models_candidate(tmp_path / name, body)
+
+    anchor, swap = every("a", "claude-sonnet"), every("c", "small")
+    assert anchor.overlays_every_site and anchor.snapshot_shareable
+    # Swapping only the main agent keeps the write signature, so the swap reuses the anchor's
+    # memory; recall and the selector run during the build, so swapping them does not.
+    assert swap.write_signature() == anchor.write_signature()
+    assert anchor.write_signature()["every_site"] is True
+    assert "recall" in anchor.write_signature()["models"]
+    read = models_candidate(
+        tmp_path / "r",
+        "\n".join(
+            f'{site} = "{"small" if site in ("recall", "memoryV3SelectL2") else "claude-sonnet"}"'
+            for site in sorted(CALL_SITES)
+        ),
+    )
+    assert read.write_signature() != anchor.write_signature()
+    partial = models_candidate(tmp_path / "p", 'mainAgent = "small"\nmemoryRetrospective = "small"')
+    assert partial.has_read_path and not partial.snapshot_shareable
+    assert "every_site" not in partial.write_signature()
+
+
+def test_anchor_candidates_store_snapshots_and_keep_checks_the_builder(tmp_path, monkeypatch):
+    from rsi.candidate import CALL_SITES
+    from rsi.runner import BUILT_ON, VellumEvalRunner
+
+    bundle = tmp_path / "clean.vbundle"
+    bundle.write_text("x")
+    body = "\n".join(f'{site} = "claude-sonnet"' for site in sorted(CALL_SITES))
+    anchor = models_candidate(tmp_path / "a", body)
+    assert cli.make_runner(
+        _eval_args(tmp_path, "--clean-bundle", str(bundle)), anchor
+    ).store_snapshots
+
+    stored = []
+
+    class Cache:
+        def store(self, key, out):
+            stored.append(key)
+            return [out]
+
+    r = VellumEvalRunner(source=tmp_path, instance="i1", clean_bundle=bundle, cache=Cache())
+    monkeypatch.setattr(r, "_cache_key", lambda spec, p, s: "k")
+    out = tmp_path / "out"
+    out.mkdir()
+    assert not r.keep(None, "p", 0, out)  # no marker: built who knows where
+    (out / BUILT_ON).write_text("i2")
+    assert not r.keep(None, "p", 0, out)
+    (out / BUILT_ON).write_text("i1")
+    assert r.keep(None, "p", 0, out) and stored == ["k"]

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import queue
 import re
 import subprocess
 import sys
@@ -109,14 +108,23 @@ def evaluate(
         for persona in personas
         for seed in seeds
     ]
+    runners = [runner, *(pool or [])]
+    # Each persona stays on one instance, so its builds share that instance's snapshot cache keys.
+    home_of = {p: runners[i % len(runners)] for i, p in enumerate(personas)}
     done = {}
     for persona, seed, out in jobs:
         finished = _finished_run(out)
         if finished is not None:
             print(f"rsi: reusing the finished build {out.name}", file=sys.stderr)
             done[(persona, seed)] = finished
-    todo = [job for job in jobs if (job[0], job[1]) not in done]
-    for (persona, seed), run_dir in _run_jobs(spec, [runner, *(pool or [])], todo):
+            keep = getattr(home_of[persona], "keep", None)
+            if keep is not None:
+                keep(spec, persona, seed, out)
+    queues = [
+        [job for job in jobs if (job[0], job[1]) not in done and home_of[job[0]] is r]
+        for r in runners
+    ]
+    for (persona, seed), run_dir in _run_jobs(spec, runners, queues):
         done[(persona, seed)] = run_dir
     runs = [
         {"persona": persona, "seed": seed, **read_run(done[(persona, seed)], spec)}
@@ -196,43 +204,38 @@ def _checked_run(runner: Runner, spec: Spec, persona: str, seed: int, out: Path)
 
 
 def _run_jobs(
-    spec: Spec, runners: list[Runner], jobs: list[tuple[str, int, Path]]
+    spec: Spec, runners: list[Runner], queues: list[list[tuple[str, int, Path]]]
 ) -> list[tuple[tuple[str, int], Path]]:
-    """Run each (persona, seed, out) job on the first free runner; one job per runner at a time.
+    """Run `queues[i]` (persona, seed, out jobs) in order on `runners[i]`, the runners in parallel.
 
-    The first failure stops new jobs from starting; jobs already running finish, then it is raised.
+    The first failure stops every runner before its next job; jobs already running finish, then
+    the failure is raised.
     """
-    if len(runners) == 1:
-        return [((p, s), _checked_run(runners[0], spec, p, s, out)) for p, s, out in jobs]
-    free: queue.Queue = queue.Queue()
-    for r in runners:
-        free.put(r)
     failed = threading.Event()
 
-    def work(job: tuple[str, int, Path]) -> tuple[tuple[str, int], Path] | None:
-        runner = free.get()
-        try:
+    def work(r: Runner, jobs: list[tuple[str, int, Path]]) -> list[tuple[tuple[str, int], Path]]:
+        out = []
+        for persona, seed, path in jobs:
             if failed.is_set():
-                return None
-            persona, seed, out = job
-            return (persona, seed), _checked_run(runner, spec, persona, seed, out)
-        except BaseException:
-            failed.set()
-            raise
-        finally:
-            free.put(runner)
+                break
+            try:
+                out.append(((persona, seed), _checked_run(r, spec, persona, seed, path)))
+            except BaseException:
+                failed.set()
+                raise
+        return out
 
+    busy = [(r, q) for r, q in zip(runners, queues, strict=True) if q]
+    if len(busy) <= 1:
+        return [x for r, q in busy for x in work(r, q)]
     results = []
     errors = []
-    with ThreadPoolExecutor(max_workers=len(runners)) as ex:
-        for fut in [ex.submit(work, job) for job in jobs]:
+    with ThreadPoolExecutor(max_workers=len(busy)) as ex:
+        for fut in [ex.submit(work, r, q) for r, q in busy]:
             try:
-                got = fut.result()
-            except Exception as err:  # noqa: BLE001 - re-raised below after every job settles
+                results += fut.result()
+            except Exception as err:  # noqa: BLE001 - re-raised below after every runner settles
                 errors.append(err)
-                continue
-            if got is not None:
-                results.append(got)
     if errors:
         raise errors[0]
     return results
@@ -970,7 +973,7 @@ def make_runner(args: argparse.Namespace, cand: Candidate | None) -> VellumEvalR
         # memory and read-path candidates share the baseline's.
         cache=None if args.no_snapshot_cache else SnapshotCache.default(),
         write_signature=cand.write_signature() if cand else {},
-        store_snapshots=not (cand and cand.has_read_path),
+        store_snapshots=not cand or cand.snapshot_shareable,
     )
 
 

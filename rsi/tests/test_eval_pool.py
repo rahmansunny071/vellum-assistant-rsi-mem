@@ -42,7 +42,8 @@ def test_pool_runs_builds_in_parallel_and_matches_serial(repo, tmp_path, fake_ru
     a, b = Slow(["p0", "p1"], right), Slow(["p0", "p1"], right)
     par = evaluate(_spec(repo), a, repo=repo, run_id="p", home=tmp_path, pool=[b])
     assert active["max"] == 2
-    assert len(a.calls) + len(b.calls) == 4 and a.calls and b.calls
+    # Each persona stays on one instance.
+    assert sorted(a.calls) == [("p0", 0), ("p0", 1)] and sorted(b.calls) == [("p1", 0), ("p1", 1)]
     rs, rp = load_record(serial), load_record(par)
     assert rs["categories"] == rp["categories"] and rs["per_seed"] == rp["per_seed"]
     # Items keep the serial (persona, seed) order whatever order the builds finished in.
@@ -134,3 +135,26 @@ def test_ordinary_errors_and_replies_are_not_limits(tmp_path):
     )
     (run_dir / "build.json").write_text('{"seconds": 429.3}')
     assert not cli._limit_hit(run_dir)
+
+
+def test_reused_builds_are_kept_in_the_cache_by_their_home_instance(
+    repo, tmp_path, fake_runner_cls
+):
+    evaluate(
+        _spec(repo),
+        fake_runner_cls(["p0", "p1"], lambda p, s, q: True),
+        repo=repo,
+        run_id="k",
+        home=tmp_path,
+    )
+    kept = []
+
+    class Keeper(fake_runner_cls):
+        def keep(self, spec, persona, seed, out):
+            kept.append((self.name, persona, seed))
+
+    a, b = Keeper(["p0", "p1"], lambda p, s, q: True), Keeper(["p0", "p1"], lambda p, s, q: True)
+    a.name, b.name = "a", "b"
+    evaluate(_spec(repo), a, repo=repo, run_id="k", home=tmp_path, pool=[b])
+    assert sorted(kept) == [("a", "p0", 0), ("a", "p0", 1), ("b", "p1", 0), ("b", "p1", 1)]
+    assert a.calls == [] and b.calls == []
